@@ -27,13 +27,13 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Switch control;
-    private SeekBar startInput, stopInput;
-    private TextView startValue, stopValue, usb, activeLimits;
+    private SeekBar startInput, stopInput, editedBar;
+    private TextView startValue, stopValue;
     private boolean busy, ready, dragging, reading;
     private int confirmedStart = -1, confirmedStop = -1;
-    private final Runnable commitSliders = () -> { if (ready && !busy && control.isChecked()) apply(); };
+    private final Runnable commitSliders = () -> { finishEdit(editedBar); };
     private ChargeRing ring;
-    private TextView detail, status, diagnostic;
+    private TextView status, diagnostic;
     private BatteryGraph chart;
     private boolean updatingSwitch = false, firstSnapshot = true, foreground = false;
     private final Runnable tick = new Runnable() {
@@ -101,22 +101,11 @@ public final class MainActivity extends Activity {
 
         ring = new ChargeRing();
         outer.addView(ring, new LinearLayout.LayoutParams(-1, -2));
-        usb = text("USB —", 16, WHITE);
-        usb.setGravity(Gravity.CENTER);
-        outer.addView(usb);
-        detail = text("Waiting for root permission", 14, MUTE);
-        detail.setGravity(Gravity.CENTER);
-        outer.addView(detail);
-        activeLimits = text("Active thresholds —", 14, MUTE);
-        activeLimits.setGravity(Gravity.CENTER);
-        activeLimits.setPadding(0, dp(8), 0, 0);
-        outer.addView(activeLimits);
-
         LinearLayout controls = column();
         controls.setBackgroundColor(Color.rgb(29,34,41));
         pad(controls, 16);
         LinearLayout.LayoutParams controlsParams = new LinearLayout.LayoutParams(-1, -2);
-        controlsParams.topMargin = dp(22);
+        controlsParams.topMargin = dp(8);
         outer.addView(controls, controlsParams);
 
         control = new Switch(this);
@@ -135,21 +124,19 @@ public final class MainActivity extends Activity {
             public void onProgressChanged(SeekBar bar, int value, boolean user) {
                 if (value < 10 || value > 94) { bar.setProgress(Math.max(10, Math.min(94, value))); return; }
                 startValue.setText(value + "%");
-                if (value >= stopInput.getProgress()) stopInput.setProgress(value + 1);
-                if (user && !dragging) scheduleCommit();
+                if (user && !dragging) scheduleCommit(bar);
             }
             public void onStartTrackingTouch(SeekBar bar) { dragging = true; handler.removeCallbacks(commitSliders); }
-            public void onStopTrackingTouch(SeekBar bar) { dragging = false; handler.removeCallbacks(commitSliders); commitSliders.run(); }
+            public void onStopTrackingTouch(SeekBar bar) { dragging = false; handler.removeCallbacks(commitSliders); finishEdit(bar); }
         });
         stopInput.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar bar, int value, boolean user) {
                 if (value < 11 || value > 95) { bar.setProgress(Math.max(11, Math.min(95, value))); return; }
                 stopValue.setText(value + "%");
-                if (value <= startInput.getProgress()) startInput.setProgress(value - 1);
-                if (user && !dragging) scheduleCommit();
+                if (user && !dragging) scheduleCommit(bar);
             }
             public void onStartTrackingTouch(SeekBar bar) { dragging = true; handler.removeCallbacks(commitSliders); }
-            public void onStopTrackingTouch(SeekBar bar) { dragging = false; handler.removeCallbacks(commitSliders); commitSliders.run(); }
+            public void onStopTrackingTouch(SeekBar bar) { dragging = false; handler.removeCallbacks(commitSliders); finishEdit(bar); }
         });
 
         status = text("No settings applied", 13, MUTE);
@@ -199,7 +186,14 @@ public final class MainActivity extends Activity {
         bar.setContentDescription(name);
         bar.setProgressTintList(ColorStateList.valueOf(GREEN));
         bar.setThumbTintList(ColorStateList.valueOf(GREEN));
-        parent.addView(bar, new LinearLayout.LayoutParams(-1, dp(44)));
+        android.graphics.drawable.GradientDrawable thumb = new android.graphics.drawable.GradientDrawable();
+        thumb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        thumb.setColor(GREEN);
+        thumb.setSize(dp(28), dp(28));
+        bar.setThumb(thumb);
+        bar.setThumbOffset(dp(14));
+        bar.setPadding(dp(14), 0, dp(14), 0);
+        parent.addView(bar, new LinearLayout.LayoutParams(-1, dp(64)));
         return bar;
     }
 
@@ -208,29 +202,45 @@ public final class MainActivity extends Activity {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         ThresholdBar(boolean resume) { super(MainActivity.this); this.resume = resume; }
         @Override protected synchronized void onDraw(Canvas canvas) {
-            if (!ready || control.isChecked()) { super.onDraw(canvas); return; }
-            float left = getPaddingLeft() + dp(8);
-            float right = getWidth() - getPaddingRight() - dp(8);
+            
+            float left = getPaddingLeft();
+            float right = getWidth() - getPaddingRight();
             float y = getHeight() / 2f;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(Color.rgb(65,73,81));
-            canvas.drawRoundRect(left,y-dp(2),right,y+dp(2),dp(2),dp(2),paint);
+            canvas.drawRoundRect(left,y-dp(4),right,y+dp(4),dp(4),dp(4),paint);
             int saved = getProgress();
+            if (ready && control.isChecked()) {
+                float position = left+(right-left)*saved/100f;
+                paint.setColor(GREEN);
+                canvas.drawRoundRect(left,y-dp(4),position,y+dp(4),dp(4),dp(4),paint);
+                canvas.drawCircle(position,y,dp(14),paint);
+                return;
+            }
             int actual = resume ? confirmedStart : confirmedStop;
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(2));
             paint.setColor(Color.argb(115,115,220,160));
             canvas.drawCircle(left+(right-left)*saved/100f,y,dp(7),paint);
-            if (actual >= 0 && actual <= 100) {
+            if (ready && actual >= 0 && actual <= 100) {
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(MUTE);
-                canvas.drawCircle(left+(right-left)*actual/100f,y,dp(8),paint);
+                canvas.drawCircle(left+(right-left)*actual/100f,y,dp(12),paint);
             }
         }
     }
-    private void scheduleCommit() {
+    private void scheduleCommit(SeekBar bar) {
+        editedBar = bar;
         handler.removeCallbacks(commitSliders);
         handler.postDelayed(commitSliders, 350);
+    }
+    private void finishEdit(SeekBar bar) {
+        if (!ready || busy || !control.isChecked()) return;
+        if (startInput.getProgress() >= stopInput.getProgress()) {
+            if (bar == startInput) stopInput.setProgress(startInput.getProgress() + 1);
+            else startInput.setProgress(stopInput.getProgress() - 1);
+        }
+        apply();
     }
     private void syncControls() {
         boolean enabled = ready && control.isChecked();
@@ -262,57 +272,46 @@ public final class MainActivity extends Activity {
             int width = MeasureSpec.getSize(w);
             setMeasuredDimension(width, Math.min(width, dp(360)));
         }
-        void setState(int value, int start, int stop, boolean active) {
-            soc = value; low = start; high = stop; enabled = active;
-            setContentDescription("Battery " + value + "%, active thresholds " + start + " to " + stop + "%");
+        private String mode = "Waiting for data", usbState = "USB unknown", current = "—";
+        void setState(ChargeController.Snapshot s) {
+            soc = s.soc;
+            low = s.error.isEmpty() ? s.start : -1;
+            high = s.error.isEmpty() ? s.stop : -1;
+            enabled = s.error.isEmpty() && s.hookInstalled;
+            usbState = s.usbPresent == 1 ? "USB connected" : s.usbPresent == 0 ? "USB disconnected" : "USB unknown";
+            current = ChargeController.fmtCurrent(s.currentUa);
+            mode = s.error.isEmpty() ? s.mode() : "Diagnostics unavailable";
+            setContentDescription("Battery " + soc + "%, " + mode + ", " + usbState + ", current " + current + ", active thresholds " + low + " to " + high);
             invalidate();
         }
-        private void marker(Canvas canvas, float x, float y, float radius, int value, String label, float labelRadius) {
-            double angle = Math.toRadians(-225 + 270f * value / 100f);
-            float dx = (float)Math.cos(angle), dy = (float)Math.sin(angle);
-            paint.setColor(enabled ? GREEN : MUTE);
-            paint.setStrokeWidth(dp(3));
-            canvas.drawLine(x+dx*(radius-dp(13)), y+dy*(radius-dp(13)),
-                    x+dx*(radius+dp(10)), y+dy*(radius+dp(10)), paint);
+        private void line(Canvas canvas, String value, float x, float y, int size, int color, float maxWidth) {
             paint.setStyle(Paint.Style.FILL);
-            paint.setTextSize(dp(12));
-            paint.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText(label, x+dx*labelRadius, y+dy*labelRadius+dp(4), paint);
+            paint.setColor(color);
+            paint.setTextSize(dp(size));
+            if (paint.measureText(value) > maxWidth) paint.setTextSize(paint.getTextSize() * maxWidth / paint.measureText(value));
+            canvas.drawText(value,x,y,paint);
         }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             float x = getWidth()/2f, y = getHeight()/2f;
-            float radius = Math.min(x,y) - dp(45);
+            float radius = Math.min(x,y) - dp(16);
             if (radius <= 0) return;
             RectF bounds = new RectF(x-radius,y-radius,x+radius,y+radius);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(12));
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setColor(Color.rgb(43,52,60));
-            canvas.drawArc(bounds,-225,270,false,paint);
+            canvas.drawCircle(x,y,radius,paint);
             paint.setColor(GREEN);
-            if (soc > 0) canvas.drawArc(bounds,-225,270f*Math.min(100,soc)/100f,false,paint);
-            if (low >= 0 && high <= 100 && high > low) {
-                float inner = radius-dp(19);
-                RectF range = new RectF(x-inner,y-inner,x+inner,y+inner);
-                paint.setStrokeWidth(dp(4));
-                paint.setColor(enabled ? GREEN : MUTE);
-                canvas.drawArc(range,-225+270f*low/100f,270f*(high-low)/100f,false,paint);
-                marker(canvas,x,y,radius,low,""+low+"%",radius+dp(24));
-                marker(canvas,x,y,radius,high,""+high+"%",radius+dp(40));
-            }
-            paint.setStyle(Paint.Style.FILL);
+            if (soc > 0) canvas.drawArc(bounds,-90,360f*Math.min(100,soc)/100f,false,paint);
             paint.setTextAlign(Paint.Align.CENTER);
             paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-            paint.setTextSize(dp(56));
-            paint.setColor(WHITE);
-            canvas.drawText(soc < 0 ? "—" : soc + "%",x,y+dp(10),paint);
-            paint.setTextSize(dp(13));
-            paint.setColor(MUTE);
-            canvas.drawText("BATTERY",x,y+dp(34),paint);
-            paint.setTextSize(dp(12));
-            paint.setColor(enabled ? GREEN : MUTE);
-            canvas.drawText(low < 0 ? "Limits unknown" : "Resume " + low + "%  ·  Stop " + high + "%",x,y+dp(58),paint);
+            float scale = Math.min(1f,radius/dp(135));
+            line(canvas,soc < 0 ? "—" : soc + "%",x,y-dp(35)*scale,56,WHITE,radius*1.65f);
+            line(canvas,mode,x,y-dp(7)*scale,16,GREEN,radius*1.65f);
+            line(canvas,"Current: " + current,x,y+dp(18)*scale,16,WHITE,radius*1.65f);
+            line(canvas,usbState,x,y+dp(43)*scale,14,MUTE,radius*1.5f);
+            line(canvas,low < 0 ? "Active thresholds unknown" : "Active thresholds " + low + "–" + high + "%",x,y+dp(68)*scale,14,enabled ? GREEN : MUTE,radius*1.35f);
         }
     }
     private void action(String label, Runnable operation) {
@@ -351,7 +350,7 @@ public final class MainActivity extends Activity {
         Toast.makeText(this, r.ok ? "Charge Control updated" : "Charge Control failed — see status", Toast.LENGTH_LONG).show();
     }
     private void refresh() {
-        if (worker.isShutdown() || busy || reading) return;
+        if (worker.isShutdown() || busy || reading || dragging) return;
         reading = true;
         worker.execute(() -> {
             ChargeController.Snapshot s = ChargeController.read();
@@ -359,12 +358,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void update(ChargeController.Snapshot s) {
-        ring.setState(s.soc, s.error.isEmpty() ? s.start : -1, s.error.isEmpty() ? s.stop : -1, s.error.isEmpty() && s.hookInstalled);
-        activeLimits.setText(s.error.isEmpty() ? "Active thresholds " + s.start + "–" + s.stop + "%" : "Active thresholds unknown");
-        activeLimits.setTextColor(s.error.isEmpty() && s.hookInstalled ? GREEN : MUTE);
-        usb.setText(s.usbPresent == 1 ? "USB connected" : s.usbPresent == 0 ? "USB disconnected" : "USB unknown");
-        usb.setTextColor(s.usbPresent == 1 ? GREEN : MUTE);
-        detail.setText(s.mode());
+        ring.setState(s);
         if (!s.error.isEmpty()) { ready = false; syncControls(); status.setText("ERROR: " + s.error); return; }
         ready = true;
         boolean enabled = s.hookInstalled;
