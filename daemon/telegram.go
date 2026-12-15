@@ -37,7 +37,7 @@ func saveTelegram(dir string,t TelegramConfig)error{
  if _,e=f.Write(b);e!=nil{return e};if e=f.Sync();e!=nil{return e};if e=f.Close();e!=nil{return e};return os.Rename(f.Name(),filepath.Join(dir,"telegram.json"))
 }
 func telegramPublic(t TelegramConfig)map[string]any{return map[string]any{"configured":t.Token!="","chat_id":t.ChatID,"enabled":t.Enabled,"notifications":t.Notifications,"control":t.Control}}
-var tgHTTP=&http.Client{Timeout:35*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
+var tgHTTP=&http.Client{Transport:telegramTransport(),Timeout:35*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
 func telegramCall(t TelegramConfig,method string,payload any,out any)error{
  b,e:=json.Marshal(payload);if e!=nil{return e}
  r,e:=tgHTTP.Post("https://api.telegram.org/bot"+t.Token+"/"+method,"application/json",bytes.NewReader(b));if e!=nil{var dns *net.DNSError; var cert x509.UnknownAuthorityError; var host x509.HostnameError; var invalid x509.CertificateInvalidError; var ne net.Error; switch {case errors.As(e,&dns):return errors.New("Telegram DNS resolution failed");case errors.As(e,&cert)||errors.As(e,&host)||errors.As(e,&invalid):return errors.New("Telegram TLS certificate verification failed");case errors.As(e,&ne)&&ne.Timeout():return errors.New("Telegram network timeout");default:return errors.New("Telegram HTTPS connection failed")}};defer r.Body.Close()
