@@ -10,6 +10,7 @@ import (
  "os"
  "path/filepath"
  "regexp"
+ "strconv"
  "strings"
  "sync"
  "time"
@@ -61,6 +62,7 @@ func flushTelegram(t TelegramConfig){
 }
 func(a *API)telegramLoop(done <-chan struct{}){
  ticker:=time.NewTicker(5*time.Second);defer ticker.Stop()
+ go a.pollTelegram(done)
  for{select{case <-done:return;case <-ticker.C:
  t:=loadTelegram(a.w.dir);if !t.Enabled||t.validate()!=nil{continue};flushTelegram(t)
  }}
@@ -68,4 +70,64 @@ func(a *API)telegramLoop(done <-chan struct{}){
 func telegramTest(t TelegramConfig)error{
  if !tokenPattern.MatchString(t.Token)||t.ChatID<=0{return errors.New("valid bot token and private chat ID required")}
  return sendTelegram(t,fmt.Sprintf("Charge Control %s: connection test",version))
+}
+
+type telegramUpdate struct{
+ ID int64 `json:"update_id"`
+ Message *struct{
+ Text string `json:"text"`
+ Date int64 `json:"date"`
+ Chat struct{ID int64 `json:"id"`; Type string `json:"type"`} `json:"chat"`
+ From struct{ID int64 `json:"id"`; Bot bool `json:"is_bot"`} `json:"from"`
+ } `json:"message"`
+}
+func authorized(t TelegramConfig,u telegramUpdate)bool{
+ m:=u.Message
+ return t.Enabled&&t.Control&&t.ChatID>0&&m!=nil&&m.Chat.Type=="private"&&m.Chat.ID==t.ChatID&&m.From.ID==t.ChatID&&!m.From.Bot
+}
+func(a *API)pollTelegram(done <-chan struct{}){
+ var previous TelegramConfig
+ var offset int64
+ var since int64
+ for{
+ select{case <-done:return;default:}
+ t:=loadTelegram(a.w.dir)
+ if !t.Enabled||!t.Control||t.validate()!=nil{previous=TelegramConfig{};select{case <-done:return;case <-time.After(5*time.Second):};continue}
+ if t!=previous{offset=0;since=time.Now().Unix();previous=t}
+ var updates []telegramUpdate
+ if e:=telegramCall(t,"getUpdates",map[string]any{"offset":offset,"timeout":20,"allowed_updates":[]string{"message"}},&updates);e!=nil{select{case <-done:return;case <-time.After(5*time.Second):};continue}
+ for _,u:=range updates{
+ if u.ID>=offset{offset=u.ID+1}
+ a.mu.Lock()
+ current:=loadTelegram(a.w.dir)
+ if current!=t||!authorized(current,u)||u.Message.Date<=since{a.mu.Unlock();continue}
+ reply:=a.telegramCommand(u.Message.Text)
+ a.mu.Unlock()
+ if loadTelegram(a.w.dir)==t&&reply!=""{_ = sendTelegram(t,reply)}
+ }
+ }
+}
+// Caller holds API mutex; same dispatch as local UI.
+func(a *API)telegramCommand(text string)string{
+ f:=strings.Fields(text);if len(f)==0{return ""}
+ req:=Request{}
+ switch f[0]{
+ case "/start","/help":return "/status — battery and service status\n/limits — current limits\n/limits 50 60 — set limits\n/enable — enable charge control\n/disable — restore stock charging\n/log — recent events\n/help — commands"
+ case "/status":req.Method="status"
+ case "/limits":
+ if len(f)==1{req.Method="get_config"}else if len(f)==3{
+ x,e:=strconv.Atoi(f[1]);y,e2:=strconv.Atoi(f[2]);if e!=nil||e2!=nil||x<10||y>95||x>=y{return "Expected 10 <= start < stop <= 95"}
+ req.Method="set_limits";req.Start=x;req.Stop=y
+ }else{return "Usage: /limits 50 60"}
+ case "/enable":req.Method="enable"
+ case "/disable":req.Method="disable"
+ case "/log":req.Method="get_logs"
+ default:return "Unknown command. Use /help."
+ }
+ if f[0]!="/limits"&&len(f)!=1{return "Unexpected arguments"}
+ r:=a.dispatch(req);if !r.OK{return "Error: "+r.Error}
+ if req.Method=="get_logs"{s,_:=r.Data.(string);if s==""{return "No events"};rr:=[]rune(s);if len(rr)>3500{s=string(rr[len(rr)-3500:])};return s}
+ if req.Method=="get_config"{c:=a.w.c;return fmt.Sprintf("Charge control: %t\nSaved limits: %d–%d%%",c.Enabled,c.Start,c.Stop)}
+ c:=a.w.c;s:=status(a.w.h,c)
+ return fmt.Sprintf("Charge control: %t\nSaved limits: %d–%d%%\nActual limits: %v–%v%%\nBattery: %v%%\nUSB present: %v\nCurrent: %v µA\nMatches desired: %v",c.Enabled,c.Start,c.Stop,s["start"],s["stop"],s["soc"],s["usb_present"],s["current_ua"],s["matches_desired"])
 }

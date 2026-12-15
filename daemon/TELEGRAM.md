@@ -1,2 +1,2 @@
-# Telegram stage 1
-Root-private telegram.json, redacted get_telegram and set_telegram IPC. Watchdog events queued in memory (64 entries), retried every five seconds. No token in error messages. Queue does not survive restart. UI, connection test IPC and long polling commands remain to be implemented. No tests run.
+# Telegram
+Private chat only: chat.id and from.id must equal configured positive chat ID. Notifications and remote control independently enabled. Commands /status, /limits [start stop], /enable, /disable, /log, /help. Polling discards messages dated at or before session start to avoid stale commands after restart. Use a dedicated bot token with no webhook or other polling consumer. Queue is in memory. Android settings UI and connection test IPC pending. Tests not run.
