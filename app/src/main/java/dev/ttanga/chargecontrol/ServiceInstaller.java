@@ -1,0 +1,48 @@
+package dev.ttanga.chargecontrol;
+import android.content.Context;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import org.json.JSONObject;
+final class ServiceInstaller {
+    static JSONObject manifest(Context c) throws Exception {
+        try(InputStream in=c.getAssets().open("daemon/manifest.json")){
+            ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;
+            while((n=in.read(buf))!=-1)b.write(buf,0,n);
+            return new JSONObject(b.toString("UTF-8"));
+        }
+    }
+    static String state(Context c){
+        try{
+            JSONObject m=manifest(c),v=ChargeController.request("version",0,0);
+            return m.getString("build_id").equals(v.getString("build_id"))?"Current":"Update service";
+        }catch(Exception e){return "Install / repair service";}
+    }
+    static ChargeController.Result install(Context c){
+        Process p=null;
+        try{
+            JSONObject m=manifest(c);String hash=m.getString("build_id");
+            if(!hash.matches("[a-f0-9]{64}"))throw new IOException("Invalid manifest");
+            File dir=new File(c.getCacheDir(),"daemon-stage");if(!dir.mkdirs()&&!dir.isDirectory())throw new IOException("Stage directory");
+            for(String name:new String[]{"chargecontrold","supervisor.sh","install.sh"}){
+                try(InputStream in=c.getAssets().open("daemon/"+name);OutputStream out=new FileOutputStream(new File(dir,name))){
+                    byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+                }
+            }
+            String src="'"+dir.getAbsolutePath().replace("'","'\\''")+"'";
+            String script="set -eu; umask 077; S=$(mktemp -d /data/adb/cc-stage.XXXXXX); trap 'rm -rf \"$S\"' EXIT; cp "+src+"/chargecontrold "+src+"/supervisor.sh "+src+"/install.sh \"$S/\"; /system/bin/sh \"$S/install.sh\" \"$S\" "+android.os.Process.myUid()+" "+hash;
+            p=new ProcessBuilder("su","-c",script).redirectErrorStream(true).start();
+            final Process proc=p;
+            java.util.concurrent.FutureTask<String> read=new java.util.concurrent.FutureTask<>(()->{
+                ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;
+                while((n=proc.getInputStream().read(buf))!=-1){if(out.size()<16384)out.write(buf,0,n);}
+                return out.toString("UTF-8");
+            });new Thread(read,"installer-output").start();
+            if(!p.waitFor(120,java.util.concurrent.TimeUnit.SECONDS))throw new IOException("Installer timeout");
+            String msg=read.get(5,java.util.concurrent.TimeUnit.SECONDS);
+            if(p.exitValue()!=0)return new ChargeController.Result(false,msg);
+            if(!hash.equals(ChargeController.request("version",0,0).getString("build_id")))throw new IOException("Service not verified from app");
+            return new ChargeController.Result(true,msg);
+        }catch(Exception e){return new ChargeController.Result(false,e.toString());}
+        finally{if(p!=null&&p.isAlive())p.destroyForcibly();}
+    }
+}

@@ -36,6 +36,7 @@ public final class MainActivity extends Activity {
     private final Runnable commitSliders = () -> { finishEdit(editedBar); };
     private ChargeRing ring;
     private TextView status, diagnostic;
+    private Button serviceButton;
     private BatteryGraph chart;
     private boolean updatingSwitch = false, firstSnapshot = true, foreground = false;
     private final Runnable tick = new Runnable() {
@@ -123,6 +124,14 @@ public final class MainActivity extends Activity {
         outer.addView(title);
         TextView sub = text("Google Pixel native charger · v" + installedVersion() + "", 12, MUTE);
         outer.addView(sub);
+        serviceButton=new Button(this);
+        serviceButton.setText("Checking service…");
+        serviceButton.setEnabled(false);
+        outer.addView(serviceButton);
+        serviceButton.setOnClickListener(v -> action("Installing service", () -> {
+            ChargeController.Result r=ServiceInstaller.install(this);
+            runOnUiThread(() -> showResult(r));
+        }));
 
         ring = new ChargeRing();
         outer.addView(ring, new LinearLayout.LayoutParams(-1, -2));
@@ -284,6 +293,7 @@ public final class MainActivity extends Activity {
     private void syncControls() {
         boolean enabled = hasConfirmedState && control.isChecked();
         control.setEnabled(ready && !busy);
+        if(serviceButton!=null)serviceButton.setEnabled(!busy);
         for (SeekBar bar : new SeekBar[]{startInput, stopInput}) {
             bar.setEnabled(ready && enabled && !busy);
             bar.setProgressTintList(ColorStateList.valueOf(enabled ? GREEN : MUTE));
@@ -364,6 +374,7 @@ public final class MainActivity extends Activity {
         worker.execute(() -> {
             operation.run();
             ChargeController.Snapshot s = ChargeController.read();
+            String serviceState=ServiceInstaller.state(this);
             runOnUiThread(() -> {
                 busy = false;
                 if (!isFinishing()) update(s);
@@ -399,6 +410,9 @@ public final class MainActivity extends Activity {
             ChargeController.Snapshot s = ChargeController.read();
             runOnUiThread(() -> {
                 reading = false;
+                serviceButton.setText(serviceState);
+                serviceButton.setVisibility(serviceState.equals("Current")?View.GONE:View.VISIBLE);
+                serviceButton.setEnabled(!busy);
                 if (isFinishing() || busy || !foreground) return;
                 if (generation != resumeGeneration) { refresh(); return; }
                 if (refreshingOnResume) pendingSnapshot = s;
@@ -420,10 +434,10 @@ public final class MainActivity extends Activity {
         updatingSwitch = false;
         if (fresh) saveSnapshot(s);
         if (!dragging && (firstSnapshot || s.start != confirmedStart || s.stop != confirmedStop) && s.start >= 0 && s.stop >= 0) {
-            if (enabled && s.start >= 10 && s.stop <= 95 && s.start < s.stop) {
-                startInput.setProgress(s.start);
-                stopInput.setProgress(s.stop);
-                saveLimits(s.start, s.stop);
+            if (s.desiredStart >= 10 && s.desiredStop <= 95 && s.desiredStart < s.desiredStop) {
+                startInput.setProgress(s.desiredStart);
+                stopInput.setProgress(s.desiredStop);
+                saveLimits(s.desiredStart, s.desiredStop);
             }
             firstSnapshot = false;
             confirmedStart = s.start;
@@ -432,12 +446,11 @@ public final class MainActivity extends Activity {
         syncControls();
         if (!s.error.isEmpty()) {
             status.setText("ERROR: " + s.error);
-        } else if ((enabled && (s.start < 10 || s.stop > 95 || s.start >= s.stop)) ||
-                (!enabled && (s.start != 0 || s.stop != 100))) {
+        } else if (fresh && !s.matches) {
             status.setText("WARNING: thresholds differ from expected control state");
         } else {
             status.setText("Device thresholds " + s.start + "–" + s.stop +
-                    "% · boot restore " + (enabled ? "installed" : "off"));
+                    "% · service " + (enabled ? "enabled" : "disabled"));
         }
         String voltage = s.voltageUv == Long.MIN_VALUE ? "—" :
                 String.format(Locale.US, "%.3f V", s.voltageUv / 1000000.0);
