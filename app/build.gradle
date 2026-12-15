@@ -48,5 +48,7 @@ tasks.register('buildChargeDaemon', Exec) {
     commandLine 'bash', 'scripts/build-daemon.sh', daemonAssets.get().asFile.absolutePath
     outputs.upToDateWhen { false }
 }
-android.sourceSets.main.assets.srcDir(daemonAssets)
+// Gradle's AndroidSourceSet rejects Provider objects with AGP 9.
+// Register a concrete path; preBuild explicitly depends on its producer.
+android.sourceSets.main.assets.srcDir(daemonAssets.get().asFile.absolutePath)
 tasks.named('preBuild').configure { dependsOn 'buildChargeDaemon' }
