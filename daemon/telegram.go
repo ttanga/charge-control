@@ -37,13 +37,37 @@ func saveTelegram(dir string,t TelegramConfig)error{
  if _,e=f.Write(b);e!=nil{return e};if e=f.Sync();e!=nil{return e};if e=f.Close();e!=nil{return e};return os.Rename(f.Name(),filepath.Join(dir,"telegram.json"))
 }
 func telegramPublic(t TelegramConfig)map[string]any{return map[string]any{"configured":t.Token!="","chat_id":t.ChatID,"enabled":t.Enabled,"notifications":t.Notifications,"control":t.Control}}
-var tgHTTP=&http.Client{Timeout:35*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
-func telegramCall(t TelegramConfig,method string,payload any,out any)error{
+// Telegram traffic is sparse. Fresh sockets avoid retaining connections
+// bound to a previous Android network after Wi-Fi/mobile handover.
+var tgTransport=&http.Transport{
+ DialContext: (&net.Dialer{Timeout:5*time.Second,KeepAlive:-1}).DialContext,
+ DisableKeepAlives:true,
+ TLSHandshakeTimeout:5*time.Second,
+ ResponseHeaderTimeout:25*time.Second,
+}
+var tgHTTP=&http.Client{Transport:tgTransport,Timeout:35*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
+var tgHealth struct{
+ sync.Mutex
+ failures map[string]string
+}
+func telegramHealth(method string, err error){
+ tgHealth.Lock();defer tgHealth.Unlock()
+ if tgHealth.failures==nil{tgHealth.failures=make(map[string]string)}
+ old:=tgHealth.failures[method]
+ if err==nil{
+  if old!=""{fmt.Fprintf(os.Stderr,"%s Telegram %s recovered\n",time.Now().UTC().Format(time.RFC3339),method);delete(tgHealth.failures,method)}
+  return
+ }
+ if old!=err.Error(){fmt.Fprintf(os.Stderr,"%s Telegram %s: %s\n",time.Now().UTC().Format(time.RFC3339),method,err.Error());tgHealth.failures[method]=err.Error()}
+}
+
+func telegramCall(t TelegramConfig,method string,payload any,out any)(err error){
+ defer func(){if err!=nil{tgTransport.CloseIdleConnections()};telegramHealth(method,err)}()
  b,e:=json.Marshal(payload);if e!=nil{return e}
  r,e:=tgHTTP.Post("https://api.telegram.org/bot"+t.Token+"/"+method,"application/json",bytes.NewReader(b));if e!=nil{var dns *net.DNSError; var cert x509.UnknownAuthorityError; var host x509.HostnameError; var invalid x509.CertificateInvalidError; var ne net.Error; switch {case errors.As(e,&dns):return errors.New("Telegram DNS resolution failed");case errors.As(e,&cert)||errors.As(e,&host)||errors.As(e,&invalid):return errors.New("Telegram TLS certificate verification failed");case errors.As(e,&ne)&&ne.Timeout():return errors.New("Telegram network timeout");default:return errors.New("Telegram HTTPS connection failed")}};defer r.Body.Close()
  var envelope struct{OK bool `json:"ok"`;Result json.RawMessage `json:"result"`}
  if e=json.NewDecoder(io.LimitReader(r.Body,1024*1024)).Decode(&envelope);e!=nil||!envelope.OK||r.StatusCode!=200{return fmt.Errorf("Telegram API request failed (HTTP %d)",r.StatusCode)}
- if out!=nil{return json.Unmarshal(envelope.Result,out)};return nil
+ if out!=nil{if json.Unmarshal(envelope.Result,out)!=nil{return errors.New("Telegram invalid response")}};return nil
 }
 func sendTelegram(t TelegramConfig,msg string)error{return telegramCall(t,"sendMessage",map[string]any{"chat_id":t.ChatID,"text":msg},nil)}
 type tgEvent struct{ config TelegramConfig; message string }
@@ -97,7 +121,7 @@ func(a *API)pollTelegram(done <-chan struct{}){
  if !t.Enabled||!t.Control||t.validate()!=nil{previous=TelegramConfig{};select{case <-done:return;case <-time.After(5*time.Second):};continue}
  if t!=previous{offset=0;since=time.Now().Unix();previous=t}
  var updates []telegramUpdate
- if e:=telegramCall(t,"getUpdates",map[string]any{"offset":offset,"timeout":20,"allowed_updates":[]string{"message"}},&updates);e!=nil{select{case <-done:return;case <-time.After(5*time.Second):};continue}
+ if e:=telegramCall(t,"getUpdates",map[string]any{"offset":offset,"timeout":15,"allowed_updates":[]string{"message"}},&updates);e!=nil{select{case <-done:return;case <-time.After(5*time.Second):};continue}
  for _,u:=range updates{
  if u.ID>=offset{offset=u.ID+1}
  a.mu.Lock()

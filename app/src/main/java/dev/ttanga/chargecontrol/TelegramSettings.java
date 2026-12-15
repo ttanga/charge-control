@@ -56,10 +56,10 @@ final class TelegramSettings {
             });
         });
         test.setOnClickListener(v->{
-            active.accept(false);status.setText("Testing saved settings…");
+            test.setEnabled(false);test.setText("Testing…");save.setEnabled(false);status.setText("Testing saved settings…");
             new Thread(()->{
                 String result;try{result=ChargeController.request(new JSONObject().put("method","test_telegram"),42000).optBoolean("sent")?"Test message sent.":"Test failed.";}catch(Exception e){result="Test failed: "+e.getMessage();}
-                final String message=result;a.runOnUiThread(()->{if(!dialog.isShowing())return;status.setText(message);active.accept(true);});
+                final String message=result;a.runOnUiThread(()->{if(!dialog.isShowing())return;status.setText(message);test.setText("Test saved connection");test.setEnabled(true);save.setEnabled(true);});
             },"telegram-test").start();
         });
     }
