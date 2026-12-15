@@ -1,9 +1,5 @@
 name: Android APK
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
-  pull_request:
   workflow_dispatch:
     inputs:
       version:
@@ -28,13 +24,7 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           version=""
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            version="${GITHUB_REF_NAME#v}"
-            if [[ -n "$INPUT_VERSION" && "$INPUT_VERSION" != "$version" ]]; then
-              echo "::error::Input version does not match tag"
-              exit 1
-            fi
-          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$INPUT_VERSION" ]]; then
+          if [[ -n "$INPUT_VERSION" ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::Publish releases from main only"; exit 1; }
             version="$INPUT_VERSION"
           fi
