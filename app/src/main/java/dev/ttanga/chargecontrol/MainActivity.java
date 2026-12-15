@@ -125,7 +125,7 @@ public final class MainActivity extends Activity {
         controlsParams.topMargin = dp(8);
         outer.addView(controls, controlsParams);
 
-        control = new Switch();
+        control = new Switch(this);
         control.setChecked(getPreferences(MODE_PRIVATE).getBoolean("confirmed_enabled", false));
         control.jumpDrawablesToCurrentState();
         control.setText("Enable charge control");
