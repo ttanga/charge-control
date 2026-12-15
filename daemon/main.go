@@ -103,6 +103,7 @@ func run()error{
  w:=watchdog{h:h,c:c,dir:*dir}
  w.check()
  api,e:=startAPI(&w,*uid);if e!=nil{return e};defer api.Close()
+ done:=make(chan struct{});defer close(done);go api.telegramLoop(done)
  ctx:=make(chan os.Signal,1);signal.Notify(ctx,syscall.SIGTERM,syscall.SIGINT);defer signal.Stop(ctx)
  ticker:=time.NewTicker(30*time.Second);defer ticker.Stop()
  for{select{case <-ctx:return nil;case <-ticker.C: api.mu.Lock();w.check();api.mu.Unlock()

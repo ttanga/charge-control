@@ -2,6 +2,7 @@ package main
 import("fmt";"os";"path/filepath";"time")
 const maxLogSize=128*1024
 func event(dir,msg string){
+ queueTelegramEvent(dir,msg)
  p:=filepath.Join(dir,"events.log")
  if s,e:=os.Stat(p);e==nil&&s.Size()>=maxLogSize{if e=os.Rename(p,p+".1");e!=nil{fmt.Fprintln(os.Stderr,e);return}}
  f,e:=os.OpenFile(p,os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600);if e!=nil{fmt.Fprintln(os.Stderr,e);return};defer f.Close()

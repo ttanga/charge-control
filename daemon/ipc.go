@@ -17,6 +17,7 @@ import (
 const socketName="@dev.ttanga.chargecontrol.v1"
 type Request struct {
  Method string `json:"method"`
+ Telegram TelegramConfig `json:"telegram,omitempty"`
  Start int `json:"start,omitempty"`
  Stop int `json:"stop,omitempty"`
 }
@@ -61,6 +62,9 @@ func(a *API)dispatch(req Request)Response{
  w:=a.w;c:=w.c
  fail:=func(e error)Response{return Response{Error:e.Error()}}
  switch req.Method{
+ case "get_telegram":return Response{OK:true,Data:telegramPublic(loadTelegram(w.dir))}
+ case "set_telegram":
+ t:=req.Telegram;if t.Token==""{t.Token=loadTelegram(w.dir).Token};if e:=t.validate();e!=nil{return fail(e)};if e:=saveTelegram(w.dir,t);e!=nil{return fail(e)};return Response{OK:true,Data:telegramPublic(t)}
  case "version":return Response{OK:true,Data:map[string]any{"version":version,"api_version":1,"build_id":buildID()}}
  case "status":return Response{OK:true,Data:status(w.h,c)}
  case "get_config":return Response{OK:true,Data:c}
