@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -75,6 +75,10 @@ jobs:
           echo "CC_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
           echo "CC_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "CC_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+      - name: Select preinstalled Android NDK
+        run: |
+          test -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang"
+          cat "$ANDROID_NDK_HOME/source.properties"
       - name: Build APK
         run: |
           gradle :app:assembleRelease --no-daemon
