@@ -31,6 +31,14 @@ Or after a successful CI build, download the artifact from [Actions](../../actio
 
 ### Release signing
 
+On the Mac, the signing setup script stores the permanent key and password in:
+
+- `~/.android/charge-control-signing/charge-control.jks` — private signing keystore.
+- `~/.android/charge-control-signing/password.txt` — keystore and key password.
+- Key alias: `charge-control`.
+
+These paths are created when the local signing setup script is run. Open the directory with `open ~/.android/charge-control-signing`. Keep a secure backup of both files outside the repository; never commit them or regenerate the key for an existing release. GitHub Actions receives the key and password through repository Secrets only.
+
 Generate a **single permanent keystore** and keep the original and passwords in secure storage. The private key **must not** be committed. Set repository Actions secrets:
 `CC_KEYSTORE_B64` (base64 contents of JKS), `CC_KEYSTORE_PASSWORD`, `CC_KEY_ALIAS`, `CC_KEY_PASSWORD`.
 
