@@ -85,6 +85,14 @@ public final class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private String installedVersion() {
+        try {
+            String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return version == null ? "unknown" : version;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return "unknown";
+        }
+    }
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
     private TextView text(String s, int sp, int color) {
         TextView t = new TextView(this);
@@ -113,7 +121,7 @@ public final class MainActivity extends Activity {
         TextView title = text("⚡  Charge Control", 25, WHITE);
         title.setTypeface(null, 1);
         outer.addView(title);
-        TextView sub = text("Google Pixel native charger · v0.0.1", 12, MUTE);
+        TextView sub = text("Google Pixel native charger · v" + installedVersion() + "", 12, MUTE);
         outer.addView(sub);
 
         ring = new ChargeRing();
