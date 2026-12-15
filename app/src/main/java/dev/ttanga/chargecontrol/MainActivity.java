@@ -298,20 +298,20 @@ public final class MainActivity extends Activity {
             if (radius <= 0) return;
             RectF bounds = new RectF(x-radius,y-radius,x+radius,y+radius);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(12));
+            paint.setStrokeWidth(dp(18));
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setColor(Color.rgb(43,52,60));
-            canvas.drawCircle(x,y,radius,paint);
+            canvas.drawArc(bounds,-225,270,false,paint);
             paint.setColor(GREEN);
-            if (soc > 0) canvas.drawArc(bounds,-90,360f*Math.min(100,soc)/100f,false,paint);
+            if (soc > 0) canvas.drawArc(bounds,-225,270f*Math.min(100,soc)/100f,false,paint);
             paint.setTextAlign(Paint.Align.CENTER);
             paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
             float scale = Math.min(1f,radius/dp(135));
             line(canvas,soc < 0 ? "—" : soc + "%",x,y-dp(35)*scale,56,WHITE,radius*1.65f);
             line(canvas,mode,x,y-dp(7)*scale,16,GREEN,radius*1.65f);
             line(canvas,"Current: " + current,x,y+dp(18)*scale,16,WHITE,radius*1.65f);
-            line(canvas,usbState,x,y+dp(43)*scale,14,MUTE,radius*1.5f);
-            line(canvas,low < 0 ? "Active thresholds unknown" : "Active thresholds " + low + "–" + high + "%",x,y+dp(68)*scale,14,enabled ? GREEN : MUTE,radius*1.35f);
+            line(canvas,low < 0 ? "Active thresholds unknown" : "Active thresholds " + low + "–" + high + "%",x,y+dp(43)*scale,14,enabled ? GREEN : MUTE,radius*1.65f);
+            line(canvas,usbState,x,y+dp(68)*scale,14,MUTE,radius*1.5f);
         }
     }
     private void action(String label, Runnable operation) {
