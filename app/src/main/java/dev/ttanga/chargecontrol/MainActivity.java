@@ -379,10 +379,12 @@ public final class MainActivity extends Activity {
         worker.execute(() -> {
             operation.run();
             ChargeController.Snapshot s = ChargeController.read();
-            String serviceState=ServiceInstaller.state(this);
+            String serviceState = ServiceInstaller.state(this);
             runOnUiThread(() -> {
                 busy = false;
-                if (!isFinishing()) update(s);
+                if (isFinishing()) return;
+                updateServiceButton(serviceState);
+                update(s);
             });
         });
     }
@@ -407,18 +409,23 @@ public final class MainActivity extends Activity {
         status.setText((r.ok ? "OK: " : "ERROR: ") + r.message);
         Toast.makeText(this, r.ok ? "Charge Control updated" : "Charge Control failed — see status", Toast.LENGTH_LONG).show();
     }
+    private void updateServiceButton(String serviceState) {
+        serviceButton.setText(serviceState);
+        serviceButton.setVisibility("Current".equals(serviceState) ? View.GONE : View.VISIBLE);
+        serviceButton.setEnabled(!busy);
+    }
+
     private void refresh() {
         if (worker.isShutdown() || busy || reading || dragging) return;
         reading = true;
         final int generation = resumeGeneration;
         worker.execute(() -> {
             ChargeController.Snapshot s = ChargeController.read();
+            String serviceState = ServiceInstaller.state(this);
             runOnUiThread(() -> {
                 reading = false;
-                serviceButton.setText(serviceState);
-                serviceButton.setVisibility(serviceState.equals("Current")?View.GONE:View.VISIBLE);
-                serviceButton.setEnabled(!busy);
                 if (isFinishing() || busy || !foreground) return;
+                updateServiceButton(serviceState);
                 if (generation != resumeGeneration) { refresh(); return; }
                 if (refreshingOnResume) pendingSnapshot = s;
                 else update(s);
