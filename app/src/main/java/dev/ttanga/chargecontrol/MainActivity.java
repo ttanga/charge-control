@@ -29,7 +29,9 @@ public final class MainActivity extends Activity {
     private Switch control;
     private SeekBar startInput, stopInput, editedBar;
     private TextView startValue, stopValue;
-    private boolean busy, ready, dragging, reading;
+    private boolean busy, ready, dragging, reading, refreshingOnResume;
+    private int resumeGeneration;
+    private ChargeController.Snapshot pendingSnapshot;
     private int confirmedStart = -1, confirmedStop = -1;
     private final Runnable commitSliders = () -> { finishEdit(editedBar); };
     private ChargeRing ring;
@@ -54,10 +56,25 @@ public final class MainActivity extends Activity {
         super.onResume();
         foreground = true;
         handler.removeCallbacks(tick);
+        refreshingOnResume = true;
+        pendingSnapshot = null;
+        final int generation = ++resumeGeneration;
+        syncControls();
+        handler.postDelayed(() -> {
+            if (!foreground || generation != resumeGeneration) return;
+            refreshingOnResume = false;
+            if (pendingSnapshot != null && !busy) {
+                ChargeController.Snapshot s = pendingSnapshot;
+                pendingSnapshot = null;
+                update(s);
+            } else syncControls();
+        }, 750);
         tick.run();
     }
     @Override protected void onPause() {
         foreground = false;
+        ++resumeGeneration;
+        pendingSnapshot = null;
         handler.removeCallbacks(tick);
         handler.removeCallbacks(commitSliders);
         worker.execute(ChargeController::close);
@@ -108,7 +125,7 @@ public final class MainActivity extends Activity {
         controlsParams.topMargin = dp(8);
         outer.addView(controls, controlsParams);
 
-        control = new StaticSwitch();
+        control = new Switch();
         control.setChecked(getPreferences(MODE_PRIVATE).getBoolean("confirmed_enabled", false));
         control.jumpDrawablesToCurrentState();
         control.setText("Enable charge control");
@@ -174,43 +191,6 @@ public final class MainActivity extends Activity {
         syncControls();
         setContentView(scroll);
     }
-    // Render the actual checked state directly, without the platform thumb animator.
-    private final class StaticSwitch extends Switch {
-        private final Paint switchPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        StaticSwitch() {
-            super(MainActivity.this);
-            android.graphics.drawable.GradientDrawable placeholder = new android.graphics.drawable.GradientDrawable();
-            placeholder.setColor(Color.TRANSPARENT);
-            placeholder.setSize(dp(22), dp(24));
-            setThumbDrawable(placeholder);
-            android.graphics.drawable.GradientDrawable track = new android.graphics.drawable.GradientDrawable();
-            track.setColor(Color.TRANSPARENT);
-            track.setSize(dp(48), dp(28));
-            setTrackDrawable(track);
-            setSwitchMinWidth(dp(48));
-            setShowText(false);
-            setSplitTrack(false);
-            setMinHeight(dp(48));
-        }
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            boolean rtl = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-            float left = rtl ? getPaddingLeft() : getWidth() - getPaddingRight() - dp(48);
-            float top = (getHeight() - dp(28)) / 2f;
-            boolean checked = isChecked();
-            switchPaint.setColor(checked ? GREEN : Color.rgb(65,73,81));
-            switchPaint.setAlpha(isEnabled() ? 255 : 150);
-            canvas.drawRoundRect(left,top,left+dp(48),top+dp(28),dp(14),dp(14),switchPaint);
-            switchPaint.setColor(checked ? Color.rgb(20,40,32) : MUTE);
-            switchPaint.setAlpha(isEnabled() ? 255 : 180);
-            canvas.drawCircle(left+dp(checked != rtl ? 34 : 14),top+dp(14),dp(10),switchPaint);
-        }
-        @Override public void setChecked(boolean checked) {
-            super.setChecked(checked);
-            invalidate();
-        }
-    }
-
     private SeekBar threshold(LinearLayout parent, String name, TextView value, int min, int max, int initial) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -283,9 +263,9 @@ public final class MainActivity extends Activity {
     }
     private void syncControls() {
         boolean enabled = ready && control.isChecked();
-        control.setEnabled(ready && !busy);
+        control.setEnabled(ready && !busy && !refreshingOnResume && !reading);
         for (SeekBar bar : new SeekBar[]{startInput, stopInput}) {
-            bar.setEnabled(enabled && !busy);
+            bar.setEnabled(enabled && !busy && !refreshingOnResume && !reading);
             bar.setProgressTintList(ColorStateList.valueOf(enabled ? GREEN : MUTE));
             bar.setThumbTintList(ColorStateList.valueOf(enabled ? GREEN : MUTE));
             bar.invalidate();
@@ -391,19 +371,25 @@ public final class MainActivity extends Activity {
     private void refresh() {
         if (worker.isShutdown() || busy || reading || dragging) return;
         reading = true;
+        final int generation = resumeGeneration;
         worker.execute(() -> {
             ChargeController.Snapshot s = ChargeController.read();
-            runOnUiThread(() -> { reading = false; if (!isFinishing() && !busy) update(s); });
+            runOnUiThread(() -> {
+                reading = false;
+                if (isFinishing() || busy || !foreground) return;
+                if (generation != resumeGeneration) { refresh(); return; }
+                if (refreshingOnResume) pendingSnapshot = s;
+                else update(s);
+            });
         });
     }
     private void update(ChargeController.Snapshot s) {
+        if (!s.error.isEmpty()) { ready = false; syncControls(); status.setText("Refresh failed: " + s.error + " · showing last known state"); return; }
         ring.setState(s);
-        if (!s.error.isEmpty()) { ready = false; syncControls(); status.setText("ERROR: " + s.error); return; }
         ready = true;
         boolean enabled = s.hookInstalled;
         updatingSwitch = true;
-        control.setChecked(enabled);
-        control.jumpDrawablesToCurrentState();
+        if (control.isChecked() != enabled) control.setChecked(enabled);
         updatingSwitch = false;
         getPreferences(MODE_PRIVATE).edit().putBoolean("confirmed_enabled", enabled).apply();
         if (!dragging && (firstSnapshot || s.start != confirmedStart || s.stop != confirmedStop) && s.start >= 0 && s.stop >= 0) {
