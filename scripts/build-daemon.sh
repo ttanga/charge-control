@@ -14,7 +14,25 @@ case "$(uname -s)" in
   *) echo "Unsupported NDK build host" >&2; exit 1 ;;
 esac
 export CC="$ndk/toolchains/llvm/prebuilt/$host/bin/aarch64-linux-android28-clang"
-test -x "$CC" || { echo "Install Android NDK 27.2.12479018 or set ANDROID_NDK_HOME" >&2; exit 1; }
+# Coordinate with the macOS cleanup job for the entire native build.
+if [[ "$(uname -s)" == Darwin ]]; then
+  lock="$sdk/.charge-control-ndk.lock"
+  mkdir "$lock" 2>/dev/null || { echo "NDK busy (build or cleanup): $lock" >&2; exit 1; }
+  trap 'rmdir "$lock"' EXIT
+fi
+if [[ ! -x "$CC" ]]; then
+  if [[ "$ndk" != "$sdk/ndk/27.2.12479018" ]]; then
+    echo "Invalid custom NDK path: $ndk" >&2; exit 1
+  fi
+  manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+  if [[ ! -x "$manager" ]]; then
+    manager="$(find "$sdk/cmdline-tools" -path '*/bin/sdkmanager' -type f | head -n 1)"
+  fi
+  test -x "$manager" || { echo "Android sdkmanager missing" >&2; exit 1; }
+  echo "Installing Android NDK 27.2.12479018..."
+  "$manager" --sdk_root="$sdk" "ndk;27.2.12479018"
+fi
+test -x "$CC" || { echo "NDK compiler missing after installation" >&2; exit 1; }
 export GOTOOLCHAIN=local CGO_ENABLED=1 GOOS=android GOARCH=arm64
 go build -tags netcgo -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.version=$version" -o "$out/daemon/chargecontrold" .
 if command -v sha256sum >/dev/null; then hash="$(sha256sum "$out/daemon/chargecontrold" | cut -d ' ' -f1)"; else hash="$(shasum -a 256 "$out/daemon/chargecontrold" | cut -d ' ' -f1)"; fi

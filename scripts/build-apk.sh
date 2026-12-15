@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 command -v gradle >/dev/null
 command -v java >/dev/null
-export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 version="${1:-}"
 if [[ $# -ne 1 || ! "$version" =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
     echo "Usage: bash scripts/build-apk.sh MAJOR.MINOR.PATCH" >&2
