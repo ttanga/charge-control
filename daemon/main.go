@@ -93,11 +93,11 @@ func run()error{
  case "enable":c.Enabled=true
  case "disable":c.Enabled=false
  case "run":
- if e=h.apply(c);e!=nil{return e}
+ w:=watchdog{h:h,c:c,dir:*dir}
+ w.check()
  ctx:=make(chan os.Signal,1);signal.Notify(ctx,syscall.SIGTERM,syscall.SIGINT);defer signal.Stop(ctx)
  ticker:=time.NewTicker(30*time.Second);defer ticker.Stop()
- for{select{case <-ctx:return nil;case <-ticker.C: // Read-only monitoring until watchdog stage.
- if _,_,e:=h.thresholds();e!=nil{fmt.Fprintln(os.Stderr,e)}
+ for{select{case <-ctx:return nil;case <-ticker.C: w.check()
  }}
  default:return errors.New("unknown command")
  }
