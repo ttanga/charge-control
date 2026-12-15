@@ -29,12 +29,21 @@ fi
 # Stop only the known executable, not an arbitrary PID.
 stop_service(){
  rm -f "$D/supervisor.enabled"
- for p in /proc/[0-9]*/exe; do
-   [ "$(readlink "$p" 2>/dev/null || true)" = "$D/chargecontrold" ] || continue
-   n="${p#/proc/}"; kill "${n%/exe}" 2>/dev/null || true
+ if [ -x "$D/chargecontrold" ]; then
+   set +x
+   for p in /proc/[0-9]*/exe; do
+     [ "$(readlink "$p" 2>/dev/null || true)" = "$D/chargecontrold" ] || continue
+     n="${p#/proc/}"; kill "${n%/exe}" 2>/dev/null || true
+   done
+   set -x
+ fi
+ # BusyBox flock does not support -w; bounded nonblocking retries.
+ n=0
+ until "$BB" flock -n "$D/supervisor.lock" /system/bin/true; do
+   n=$((n+1))
+   if [ "$n" -ge 20 ]; then echo "Supervisor lock timeout" >&2; return 1; fi
+   sleep 1
  done
- # Wait for supervisor to release its lock.
- "$BB" flock -w 20 "$D/supervisor.lock" /system/bin/true
 }
 stop_service
 B="$(mktemp -d "$D/rollback.XXXXXX")"
