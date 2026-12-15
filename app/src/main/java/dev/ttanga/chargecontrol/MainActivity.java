@@ -29,7 +29,7 @@ public final class MainActivity extends Activity {
     private Switch control;
     private SeekBar startInput, stopInput, editedBar;
     private TextView startValue, stopValue;
-    private boolean busy, ready, dragging, reading, refreshingOnResume;
+    private boolean busy, ready, dragging, reading, refreshingOnResume, hasConfirmedState;
     private int resumeGeneration;
     private ChargeController.Snapshot pendingSnapshot;
     private int confirmedStart = -1, confirmedStop = -1;
@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(Color.rgb(12, 16, 22));
         getWindow().setNavigationBarColor(Color.rgb(12, 16, 22));
         buildUi();
+        restoreSnapshot();
     }
     @Override protected void onResume() {
         super.onResume();
@@ -59,7 +60,6 @@ public final class MainActivity extends Activity {
         refreshingOnResume = true;
         pendingSnapshot = null;
         final int generation = ++resumeGeneration;
-        syncControls();
         handler.postDelayed(() -> {
             if (!foreground || generation != resumeGeneration) return;
             refreshingOnResume = false;
@@ -185,6 +185,9 @@ public final class MainActivity extends Activity {
 
         control.setOnCheckedChangeListener((button, checked) -> {
             if (updatingSwitch || !ready || busy) return;
+            pendingSnapshot = null;
+            ++resumeGeneration;
+            refreshingOnResume = false;
             if (checked) apply();
             else disable();
         });
@@ -229,7 +232,7 @@ public final class MainActivity extends Activity {
             paint.setColor(Color.rgb(65,73,81));
             canvas.drawRoundRect(left,y-dp(4),right,y+dp(4),dp(4),dp(4),paint);
             int saved = getProgress();
-            if (ready && control.isChecked()) {
+            if (hasConfirmedState && control.isChecked()) {
                 float position = left+(right-left)*saved/100f;
                 paint.setColor(GREEN);
                 canvas.drawRoundRect(left,y-dp(4),position,y+dp(4),dp(4),dp(4),paint);
@@ -241,7 +244,7 @@ public final class MainActivity extends Activity {
             paint.setStrokeWidth(dp(2));
             paint.setColor(Color.argb(115,115,220,160));
             canvas.drawCircle(left+(right-left)*saved/100f,y,dp(7),paint);
-            if (ready && actual >= 0 && actual <= 100) {
+            if (hasConfirmedState && actual >= 0 && actual <= 100) {
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(MUTE);
                 canvas.drawCircle(left+(right-left)*actual/100f,y,dp(12),paint);
@@ -262,18 +265,18 @@ public final class MainActivity extends Activity {
         apply();
     }
     private void syncControls() {
-        boolean enabled = ready && control.isChecked();
-        control.setEnabled(ready && !busy && !refreshingOnResume && !reading);
+        boolean enabled = hasConfirmedState && control.isChecked();
+        control.setEnabled(ready && !busy);
         for (SeekBar bar : new SeekBar[]{startInput, stopInput}) {
-            bar.setEnabled(enabled && !busy && !refreshingOnResume && !reading);
+            bar.setEnabled(ready && enabled && !busy);
             bar.setProgressTintList(ColorStateList.valueOf(enabled ? GREEN : MUTE));
             bar.setThumbTintList(ColorStateList.valueOf(enabled ? GREEN : MUTE));
             bar.invalidate();
         }
         startValue.setText(enabled ? startInput.getProgress() + "%" : 
-                (ready && confirmedStart >= 0 ? confirmedStart + "%" : "—") + "  ·  Saved " + startInput.getProgress() + "%");
+                (hasConfirmedState && confirmedStart >= 0 ? confirmedStart + "%" : "—") + "  ·  Saved " + startInput.getProgress() + "%");
         stopValue.setText(enabled ? stopInput.getProgress() + "%" :
-                (ready && confirmedStop >= 0 ? confirmedStop + "%" : "—") + "  ·  Saved " + stopInput.getProgress() + "%");
+                (hasConfirmedState && confirmedStop >= 0 ? confirmedStop + "%" : "—") + "  ·  Saved " + stopInput.getProgress() + "%");
         startInput.setContentDescription("Resume at " + startValue.getText());
         stopInput.setContentDescription("Stop at " + stopValue.getText());
         startValue.setTextColor(enabled ? GREEN : MUTE);
@@ -336,6 +339,9 @@ public final class MainActivity extends Activity {
     private void action(String label, Runnable operation) {
         if (busy) return;
         busy = true;
+        pendingSnapshot = null;
+        ++resumeGeneration;
+        refreshingOnResume = false;
         syncControls();
         status.setText(label + "…");
         worker.execute(() -> {
@@ -385,13 +391,17 @@ public final class MainActivity extends Activity {
     }
     private void update(ChargeController.Snapshot s) {
         if (!s.error.isEmpty()) { ready = false; syncControls(); status.setText("Refresh failed: " + s.error + " · showing last known state"); return; }
+        renderSnapshot(s, true);
+    }
+    private void renderSnapshot(ChargeController.Snapshot s, boolean fresh) {
         ring.setState(s);
-        ready = true;
+        hasConfirmedState = true;
+        ready = fresh;
         boolean enabled = s.hookInstalled;
         updatingSwitch = true;
         if (control.isChecked() != enabled) control.setChecked(enabled);
         updatingSwitch = false;
-        getPreferences(MODE_PRIVATE).edit().putBoolean("confirmed_enabled", enabled).apply();
+        if (fresh) saveSnapshot(s);
         if (!dragging && (firstSnapshot || s.start != confirmedStart || s.stop != confirmedStop) && s.start >= 0 && s.stop >= 0) {
             if (enabled && s.start >= 10 && s.stop <= 95 && s.start < s.stop) {
                 startInput.setProgress(s.start);
@@ -425,6 +435,37 @@ public final class MainActivity extends Activity {
                 "Charge disabled: " + s.chargeDisable + "\n" +
                 "Battery status: " + s.status + "\n" +
                 "Active thresholds: " + s.start + "–" + s.stop + "%");
-        if (s.currentUa != Long.MIN_VALUE && s.soc >= 0) chart.add(s.currentUa / 1000f, s.soc);
+        if (fresh && s.currentUa != Long.MIN_VALUE && s.soc >= 0) chart.add(s.currentUa / 1000f, s.soc);
     }
+    private void saveSnapshot(ChargeController.Snapshot s) {
+        getPreferences(MODE_PRIVATE).edit()
+            .putBoolean("confirmed_enabled", s.hookInstalled)
+            .putBoolean("snapshot_valid", true)
+            .putInt("snapshot_start", s.start).putInt("snapshot_stop", s.stop)
+            .putInt("snapshot_soc", s.soc).putInt("snapshot_android_soc", s.androidSoc)
+            .putLong("snapshot_current", s.currentUa).putLong("snapshot_voltage", s.voltageUv)
+            .putInt("snapshot_temp", s.temp).putInt("snapshot_usb_max", s.usbMax)
+            .putInt("snapshot_usb_present", s.usbPresent).putInt("snapshot_disable", s.chargeDisable)
+            .putString("snapshot_status", s.status).apply();
+    }
+    private void restoreSnapshot() {
+        android.content.SharedPreferences p = getPreferences(MODE_PRIVATE);
+        if (!p.getBoolean("snapshot_valid", false)) return;
+        ChargeController.Snapshot s = new ChargeController.Snapshot();
+        s.hookInstalled = p.getBoolean("confirmed_enabled", false);
+        s.start = p.getInt("snapshot_start", -1);
+        s.stop = p.getInt("snapshot_stop", -1);
+        s.soc = p.getInt("snapshot_soc", -1);
+        s.androidSoc = p.getInt("snapshot_android_soc", -1);
+        s.currentUa = p.getLong("snapshot_current", Long.MIN_VALUE);
+        s.voltageUv = p.getLong("snapshot_voltage", Long.MIN_VALUE);
+        s.temp = p.getInt("snapshot_temp", Integer.MIN_VALUE);
+        s.usbMax = p.getInt("snapshot_usb_max", -1);
+        s.usbPresent = p.getInt("snapshot_usb_present", -1);
+        s.chargeDisable = p.getInt("snapshot_disable", -1);
+        s.status = p.getString("snapshot_status", "Unknown");
+        renderSnapshot(s, false);
+        status.setText("Last confirmed settings · refreshing");
+    }
+
 }
