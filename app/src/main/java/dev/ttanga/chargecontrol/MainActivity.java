@@ -36,7 +36,14 @@ public final class MainActivity extends Activity {
     private final Runnable commitSliders = () -> { finishEdit(editedBar); };
     private ChargeRing ring;
     private TextView status, diagnostic;
-    private Button serviceButton;
+    private TextView gear;
+    private ServiceInstaller.Info serviceInfo;
+    private android.app.AlertDialog serviceDialog;
+    private TextView serviceDetails, serviceResult;
+    private Button serviceButton, copyError;
+    private android.widget.ProgressBar serviceProgress;
+    private boolean installing;
+    private String installError = "";
     private BatteryGraph chart;
     private boolean updatingSwitch = false, firstSnapshot = true, foreground = false;
     private final Runnable tick = new Runnable() {
@@ -121,26 +128,18 @@ public final class MainActivity extends Activity {
 
         TextView title = text("⚡  Charge Control", 25, WHITE);
         title.setTypeface(null, 1);
-        outer.addView(title);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        gear=text("⚙",30,WHITE);
+        gear.setGravity(Gravity.CENTER);
+        gear.setContentDescription("Settings");
+        header.addView(gear,new LinearLayout.LayoutParams(dp(64),dp(48)));
+        gear.setOnClickListener(v -> showSettingsMenu());
+        outer.addView(header);
         TextView sub = text("Google Pixel native charger · v" + installedVersion() + "", 12, MUTE);
         outer.addView(sub);
-        serviceButton=new Button(this);
-        serviceButton.setText("Checking service…");
-        serviceButton.setEnabled(false);
-        outer.addView(serviceButton);
-        serviceButton.setOnClickListener(v -> action("Installing service", () -> {
-            ChargeController.Result r=ServiceInstaller.install(this);
-            runOnUiThread(() -> {
-                String log="";
-                try(java.io.InputStream in=openFileInput("installer.log")){java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);log=out.toString("UTF-8");}catch(Exception ignored){}
-                new android.app.AlertDialog.Builder(this).setTitle(r.ok?"Service installed":"Installation failed").setMessage(r.message+"\n\n"+log).setPositiveButton("OK",null).show();
-            });
-        }));
 
-        Button telegramButton=new Button(this);
-        telegramButton.setText("Telegram settings");
-        outer.addView(telegramButton);
-        telegramButton.setOnClickListener(v -> TelegramSettings.show(this,worker));
 
         ring = new ChargeRing();
         outer.addView(ring, new LinearLayout.LayoutParams(-1, -2));
@@ -302,7 +301,7 @@ public final class MainActivity extends Activity {
     private void syncControls() {
         boolean enabled = hasConfirmedState && control.isChecked();
         control.setEnabled(ready && !busy);
-        if(serviceButton!=null)serviceButton.setEnabled(!busy);
+        if(serviceButton!=null)serviceButton.setEnabled(!busy && !installing);
         for (SeekBar bar : new SeekBar[]{startInput, stopInput}) {
             bar.setEnabled(ready && enabled && !busy);
             bar.setProgressTintList(ColorStateList.valueOf(enabled ? GREEN : MUTE));
@@ -383,7 +382,7 @@ public final class MainActivity extends Activity {
         worker.execute(() -> {
             operation.run();
             ChargeController.Snapshot s = ChargeController.read();
-            String serviceState = ServiceInstaller.state(this);
+            ServiceInstaller.Info serviceState = ServiceInstaller.info(this);
             runOnUiThread(() -> {
                 busy = false;
                 if (isFinishing()) return;
@@ -413,10 +412,80 @@ public final class MainActivity extends Activity {
         status.setText((r.ok ? "OK: " : "ERROR: ") + r.message);
         Toast.makeText(this, r.ok ? "Charge Control updated" : "Charge Control failed — see status", Toast.LENGTH_LONG).show();
     }
-    private void updateServiceButton(String serviceState) {
-        serviceButton.setText(serviceState);
-        serviceButton.setVisibility("Current".equals(serviceState) ? View.GONE : View.VISIBLE);
-        serviceButton.setEnabled(!busy);
+    private void updateServiceButton(ServiceInstaller.Info info) {
+        serviceInfo=info;
+        boolean attention=info.needsAction();
+        android.text.SpannableString icon=new android.text.SpannableString(attention?"⚙ •":"⚙");
+        if(attention)icon.setSpan(new android.text.style.ForegroundColorSpan(Color.rgb(255,75,75)),2,3,0);
+        gear.setText(icon);
+        gear.setContentDescription(attention?"Settings, service action available":"Settings");
+        renderServiceDialog();
+    }
+    private void showSettingsMenu(){
+        android.widget.PopupMenu menu=new android.widget.PopupMenu(this,gear);
+        menu.getMenu().add(0,1,0,"Settings");
+        boolean attention=serviceInfo!=null && serviceInfo.needsAction();
+        android.text.SpannableString label=new android.text.SpannableString(attention?"Service information  •":"Service information");
+        if(attention)label.setSpan(new android.text.style.ForegroundColorSpan(Color.rgb(255,75,75)),label.length()-1,label.length(),0);
+        menu.getMenu().add(0,2,1,label);
+        menu.setOnMenuItemClickListener(item->{
+            if(item.getItemId()==1)TelegramSettings.show(this,worker);
+            else showServiceDialog();
+            return true;
+        });
+        menu.show();
+    }
+    private void showServiceDialog(){
+        LinearLayout content=column();pad(content,20);
+        serviceDetails=new TextView(this);content.addView(serviceDetails);
+        serviceProgress=new android.widget.ProgressBar(this);
+        content.addView(serviceProgress,new LinearLayout.LayoutParams(-1,dp(36)));
+        serviceButton=new Button(this);content.addView(serviceButton);
+        serviceResult=new TextView(this);serviceResult.setTextIsSelectable(true);content.addView(serviceResult);
+        copyError=new Button(this);copyError.setText("Copy error");content.addView(copyError);
+        copyError.setOnClickListener(v->{
+            android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Service error",installError));
+            Toast.makeText(this,"Error copied",Toast.LENGTH_SHORT).show();
+        });
+        serviceButton.setOnClickListener(v->installService());
+        ScrollView scroll=new ScrollView(this);scroll.addView(content);
+        serviceDialog=new android.app.AlertDialog.Builder(this).setTitle("Service information").setView(scroll).setNegativeButton("Close",null).create();
+        serviceDialog.show();renderServiceDialog();refresh();
+    }
+    private String lastInstallResult="";
+    private void renderServiceDialog(){
+        if(serviceDialog==null||!serviceDialog.isShowing())return;
+        ServiceInstaller.Info info=serviceInfo;
+        serviceDetails.setText(info==null?"Checking service…":"Installed version: "+info.installed+"\nBundled version: "+info.bundled+"\nStatus: "+info.state);
+        serviceProgress.setVisibility(installing?View.VISIBLE:View.GONE);
+        serviceButton.setText(installing?"Updating service…":info==null?"Checking…":info.state);
+        serviceButton.setVisibility(installing||info==null||info.needsAction()?View.VISIBLE:View.GONE);
+        serviceButton.setEnabled(!busy&&!installing&&info!=null&&info.needsAction());
+        serviceResult.setText(installing?"Installing service…":lastInstallResult);
+        copyError.setVisibility(!installing&&!installError.isEmpty()?View.VISIBLE:View.GONE);
+    }
+    private void installService(){
+        if(busy||installing)return;
+        installing=true;installError="";lastInstallResult="";renderServiceDialog();
+        action("Updating service",()->{
+            ChargeController.Result r=ServiceInstaller.install(this);
+            String error="";
+            if(!r.ok){
+                error=r.message;
+                try(java.io.InputStream in=openFileInput("installer.log")){
+                    java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] buf=new byte[4096];int n;
+                    while((n=in.read(buf))!=-1)out.write(buf,0,n);
+                    error+="\n\n"+out.toString("UTF-8");
+                }catch(Exception ignored){}
+            }
+            final String details=error;
+            runOnUiThread(()->{
+                installing=false;installError=details;
+                lastInstallResult=r.ok?"Success — service installed and verified":"Failed: "+r.message;
+                renderServiceDialog();
+            });
+        });
     }
 
     private void refresh() {
@@ -425,7 +494,7 @@ public final class MainActivity extends Activity {
         final int generation = resumeGeneration;
         worker.execute(() -> {
             ChargeController.Snapshot s = ChargeController.read();
-            String serviceState = ServiceInstaller.state(this);
+            ServiceInstaller.Info serviceState = ServiceInstaller.info(this);
             runOnUiThread(() -> {
                 reading = false;
                 if (isFinishing() || busy || !foreground) return;

@@ -12,9 +12,12 @@ final class TelegramSettings {
     static void show(Activity a, ExecutorService worker){
         LinearLayout form=new LinearLayout(a);form.setOrientation(LinearLayout.VERTICAL);
         int pad=(int)(20*a.getResources().getDisplayMetrics().density);form.setPadding(pad,pad,pad,pad);
+        TextView section=new TextView(a);section.setText("Telegram");section.setTextSize(20);form.addView(section);
         Switch enabled=new Switch(a);enabled.setText("Enable Telegram");form.addView(enabled);
+        TextView tokenLabel=new TextView(a);tokenLabel.setText("Bot token");form.addView(tokenLabel);
         EditText token=new EditText(a);token.setHint("Bot Token");token.setSingleLine(true);
         token.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);form.addView(token);
+        TextView chatLabel=new TextView(a);chatLabel.setText("Private Chat ID");form.addView(chatLabel);
         EditText chat=new EditText(a);chat.setHint("Private Chat ID");chat.setSingleLine(true);chat.setInputType(InputType.TYPE_CLASS_NUMBER);form.addView(chat);
         Switch notifications=new Switch(a);notifications.setText("Notifications");form.addView(notifications);
         Switch control=new Switch(a);control.setText("Remote control");form.addView(control);
@@ -22,7 +25,7 @@ final class TelegramSettings {
         Button save=new Button(a);save.setText("Save");form.addView(save);
         Button test=new Button(a);test.setText("Test saved connection");form.addView(test);
         ScrollView scroll=new ScrollView(a);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Telegram").setView(scroll).setNegativeButton("Close",null).create();
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Settings").setView(scroll).setNegativeButton("Close",null).create();
         dialog.show();dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         android.view.View[] fields={enabled,token,chat,notifications,control,save,test};
         java.util.function.Consumer<Boolean> active=v->{for(android.view.View field:fields)field.setEnabled(v);};

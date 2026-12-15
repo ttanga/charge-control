@@ -11,12 +11,20 @@ final class ServiceInstaller {
             return new JSONObject(b.toString("UTF-8"));
         }
     }
-    static String state(Context c){
-        try{
-            JSONObject m=manifest(c),v=ChargeController.request("version",0,0);
-            return m.getString("build_id").equals(v.getString("build_id"))?"Current":"Update service";
-        }catch(Exception e){return "Install / repair service";}
+    static final class Info {
+        final String installed,bundled,state;
+        Info(String installed,String bundled,String state){this.installed=installed;this.bundled=bundled;this.state=state;}
+        boolean needsAction(){return !"Current".equals(state);}
     }
+    static Info info(Context c){
+        String bundled="Unknown";
+        try{
+            JSONObject m=manifest(c);bundled=m.getString("version");
+            JSONObject v=ChargeController.request("version",0,0);
+            return new Info(v.getString("version"),bundled,m.getString("build_id").equals(v.getString("build_id"))?"Current":"Update service");
+        }catch(Exception e){return new Info("Unavailable",bundled,"Install / repair service");}
+    }
+    static String state(Context c){return info(c).state;}
     static ChargeController.Result install(Context c){
         Process p=null;
         String stage="Reading APK manifest";
