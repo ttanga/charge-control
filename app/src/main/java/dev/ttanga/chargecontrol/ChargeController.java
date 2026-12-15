@@ -42,11 +42,13 @@ final class ChargeController {
 
     static void close() {}
     static org.json.JSONObject request(String method,int start,int stop) throws Exception {
+        return request(new org.json.JSONObject().put("method",method).put("start",start).put("stop",stop),5000);
+    }
+    static org.json.JSONObject request(org.json.JSONObject q,int timeout) throws Exception {
         try(android.net.LocalSocket socket=new android.net.LocalSocket()){
             socket.connect(new android.net.LocalSocketAddress("dev.ttanga.chargecontrol.v1",android.net.LocalSocketAddress.Namespace.ABSTRACT));
-            socket.setSoTimeout(5000);
+            socket.setSoTimeout(timeout);
             if(socket.getPeerCredentials().getUid()!=0) throw new SecurityException("Untrusted service");
-            org.json.JSONObject q=new org.json.JSONObject().put("method",method).put("start",start).put("stop",stop);
             socket.getOutputStream().write((q.toString()+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
             BufferedReader r=new BufferedReader(new InputStreamReader(socket.getInputStream()));
             org.json.JSONObject response=new org.json.JSONObject(r.readLine());

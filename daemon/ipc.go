@@ -55,6 +55,10 @@ func(a *API)handle(c *net.UnixConn){
  uid,e:=peerUID(c);if e!=nil||!allowed(uid,a.uid){return}
  r:=bufio.NewReaderSize(c,4096);line,e:=r.ReadSlice('\n');if e!=nil{return}
  var req Request;if e=json.Unmarshal(line,&req);e!=nil{json.NewEncoder(c).Encode(Response{Error:"invalid request"});return}
+ if req.Method=="test_telegram"{
+ c.SetDeadline(time.Now().Add(40*time.Second))
+ t:=loadTelegram(a.w.dir);if e:=telegramTest(t);e!=nil{json.NewEncoder(c).Encode(Response{Error:e.Error()})}else{json.NewEncoder(c).Encode(Response{OK:true,Data:map[string]any{"sent":true}})};return
+ }
  a.mu.Lock();resp:=a.dispatch(req);a.mu.Unlock()
  json.NewEncoder(c).Encode(resp)
 }

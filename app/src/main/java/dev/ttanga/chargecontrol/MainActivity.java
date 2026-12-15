@@ -133,6 +133,11 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> showResult(r));
         }));
 
+        Button telegramButton=new Button(this);
+        telegramButton.setText("Telegram settings");
+        outer.addView(telegramButton);
+        telegramButton.setOnClickListener(v -> TelegramSettings.show(this,worker));
+
         ring = new ChargeRing();
         outer.addView(ring, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout controls = column();
