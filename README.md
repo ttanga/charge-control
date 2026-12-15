@@ -42,7 +42,7 @@ These paths are created when the local signing setup script is run. Open the dir
 Generate a **single permanent keystore** and keep the original and passwords in secure storage. The private key **must not** be committed. Set repository Actions secrets:
 `CC_KEYSTORE_B64` (base64 contents of JKS), `CC_KEYSTORE_PASSWORD`, `CC_KEY_ALIAS`, `CC_KEY_PASSWORD`.
 
-In GitHub Actions → Android APK → Run workflow, select `main` and enter a version such as `1.0.0` to build, sign, verify and publish a release with tag `v1.0.0`. Leave the version empty for a debug build. Pushing a version tag such as `v0.0.1` also works. The APK versionName matches the release version; versionCode is MAJOR × 1000000 + MINOR × 1000 + PATCH (minor and patch 0–999, Android versionCode limit 2100000000). Use a new, increasing version for each release. With missing secrets the release job intentionally fails rather than distributing an untrusted or randomly signed APK.
+In GitHub Actions → Android APK → Run workflow, select `main` and enter a version such as `1.0.0` to build, sign, verify and publish a release with tag `v1.0.0`. Leave the version empty for a debug build. Builds run only on manual workflow dispatch; pushes, pull requests and tag pushes do not trigger builds or releases. The APK versionName matches the release version; versionCode is MAJOR × 1000000 + MINOR × 1000 + PATCH (minor and patch 0–999, Android versionCode limit 2100000000). Use a new, increasing version for each release. With missing secrets the release job intentionally fails rather than distributing an untrusted or randomly signed APK.
 
 ### Installation from GitHub Releases
 
