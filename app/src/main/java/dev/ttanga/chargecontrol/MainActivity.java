@@ -5,11 +5,15 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.InputType;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.content.res.ColorStateList;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.EditText;
+import android.widget.SeekBar;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -23,8 +27,10 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Switch control;
-    private EditText startInput, stopInput;
-    private TextView headline, detail, status, diagnostic;
+    private SeekBar startInput, stopInput;
+    private TextView startValue, stopValue, usb;
+    private ChargeRing ring;
+    private TextView detail, status, diagnostic;
     private BatteryGraph chart;
     private boolean updatingSwitch = false, firstSnapshot = true, foreground = false;
     private final Runnable tick = new Runnable() {
@@ -50,10 +56,11 @@ public final class MainActivity extends Activity {
     @Override protected void onPause() {
         foreground = false;
         handler.removeCallbacks(tick);
+        worker.execute(ChargeController::close);
         super.onPause();
     }
     @Override protected void onDestroy() {
-        worker.shutdownNow();
+        worker.shutdown();
         super.onDestroy();
     }
 
@@ -88,13 +95,19 @@ public final class MainActivity extends Activity {
         TextView sub = text("Google Pixel native charger · v0.0.1", 12, MUTE);
         outer.addView(sub);
 
-        headline = text("Reading battery…", 42, GREEN);
-        headline.setGravity(Gravity.CENTER_HORIZONTAL);
-        headline.setPadding(0, dp(24), 0, dp(4));
-        outer.addView(headline);
+        LinearLayout hero = new LinearLayout(this);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setPadding(0, dp(20), 0, 0);
+        outer.addView(hero);
+        ring = new ChargeRing();
+        hero.addView(ring, new LinearLayout.LayoutParams(dp(144), dp(144)));
+        LinearLayout info = column();
+        info.setPadding(dp(16), 0, 0, 0);
+        hero.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        usb = text("USB —", 16, WHITE);
+        info.addView(usb);
         detail = text("Waiting for root permission", 14, MUTE);
-        detail.setGravity(Gravity.CENTER_HORIZONTAL);
-        outer.addView(detail);
+        info.addView(detail);
 
         LinearLayout controls = column();
         controls.setBackgroundColor(Color.rgb(29,34,41));
@@ -109,22 +122,26 @@ public final class MainActivity extends Activity {
         control.setTextSize(17);
         controls.addView(control);
 
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(12), 0, dp(8));
-        controls.addView(row);
-        TextView startLabel = text("Resume at %", 15, WHITE);
-        row.addView(startLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        startInput = numberField("50");
-        row.addView(startInput, new LinearLayout.LayoutParams(dp(72), dp(50)));
-
-        LinearLayout row2 = new LinearLayout(this);
-        row2.setGravity(Gravity.CENTER_VERTICAL);
-        controls.addView(row2);
-        TextView stopLabel = text("Stop at %", 15, WHITE);
-        row2.addView(stopLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        stopInput = numberField("60");
-        row2.addView(stopInput, new LinearLayout.LayoutParams(dp(72), dp(50)));
+        startValue = text("50%", 18, GREEN);
+        stopValue = text("60%", 18, GREEN);
+        startInput = threshold(controls, "Resume at", startValue, 10, 94, 50);
+        stopInput = threshold(controls, "Stop at", stopValue, 11, 95, 60);
+        startInput.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar bar, int value, boolean user) {
+                startValue.setText(value + "%");
+                if (value >= stopInput.getProgress()) stopInput.setProgress(value + 1);
+            }
+            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        stopInput.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar bar, int value, boolean user) {
+                stopValue.setText(value + "%");
+                if (value <= startInput.getProgress()) startInput.setProgress(value - 1);
+            }
+            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) {}
+        });
 
         Button apply = new Button(this);
         apply.setText("Apply thresholds");
@@ -134,9 +151,13 @@ public final class MainActivity extends Activity {
         status.setPadding(0, dp(8), 0, 0);
         controls.addView(status);
 
-        TextView graphLabel = text("Battery current (green) · SOC (orange)", 15, WHITE);
-        graphLabel.setPadding(0, dp(24), 0, dp(8));
-        outer.addView(graphLabel);
+        LinearLayout legend = new LinearLayout(this);
+        legend.setPadding(0, dp(24), 0, dp(8));
+        legend.addView(text("Battery current", 15, GREEN));
+        TextView socLabel = text("SOC", 15, Color.rgb(245,172,80));
+        socLabel.setPadding(dp(20), 0, 0, 0);
+        legend.addView(socLabel);
+        outer.addView(legend);
         chart = new BatteryGraph(this);
         outer.addView(chart, new LinearLayout.LayoutParams(-1, dp(195)));
 
@@ -159,15 +180,55 @@ public final class MainActivity extends Activity {
         apply.setOnClickListener(v -> apply());
         setContentView(scroll);
     }
-    private EditText numberField(String initial) {
-        EditText e = new EditText(this);
-        e.setText(initial);
-        e.setSingleLine(true);
-        e.setTextSize(20);
-        e.setTextColor(WHITE);
-        e.setGravity(Gravity.CENTER);
-        e.setInputType(InputType.TYPE_CLASS_NUMBER);
-        return e;
+    private SeekBar threshold(LinearLayout parent, String name, TextView value, int min, int max, int initial) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(12), 0, 0);
+        row.addView(text(name, 15, WHITE), new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(value);
+        parent.addView(row);
+        SeekBar bar = new SeekBar(this);
+        bar.setMin(min);
+        bar.setMax(max);
+        bar.setProgress(initial);
+        bar.setContentDescription(name);
+        bar.setProgressTintList(ColorStateList.valueOf(GREEN));
+        bar.setThumbTintList(ColorStateList.valueOf(GREEN));
+        parent.addView(bar, new LinearLayout.LayoutParams(-1, dp(44)));
+        return bar;
+    }
+
+    private final class ChargeRing extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int soc = -1;
+        ChargeRing() { super(MainActivity.this); }
+        void setSoc(int value) {
+            soc = value;
+            setContentDescription(value < 0 ? "Battery unknown" : "Battery " + value + "%");
+            invalidate();
+        }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float x = getWidth()/2f, y = getHeight()/2f;
+            float radius = Math.min(x,y) - dp(9);
+            RectF bounds = new RectF(x-radius,y-radius,x+radius,y+radius);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(9));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setColor(Color.rgb(43,52,60));
+            canvas.drawCircle(x,y,radius,paint);
+            paint.setColor(GREEN);
+            if (soc > 0) canvas.drawArc(bounds,-90,360f*Math.min(100,soc)/100f,false,paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+            paint.setTextSize(dp(36));
+            paint.setColor(WHITE);
+            canvas.drawText(soc < 0 ? "—" : soc + "%",x,y+dp(6),paint);
+            paint.setTextSize(dp(12));
+            paint.setColor(MUTE);
+            canvas.drawText("BATTERY",x,y+dp(27),paint);
+        }
     }
     private void action(String label, Runnable operation) {
         status.setText(label + "…");
@@ -178,14 +239,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void apply() {
-        final int start, stop;
-        try {
-            start = Integer.parseInt(startInput.getText().toString().trim());
-            stop = Integer.parseInt(stopInput.getText().toString().trim());
-        } catch (NumberFormatException e) {
-            status.setText("Enter two integer percentages");
-            return;
-        }
+        final int start = startInput.getProgress(), stop = stopInput.getProgress();
         if (start < 10 || start >= stop || stop > 95) {
             status.setText("Required: 10 ≤ start < stop ≤ 95");
             return;
@@ -213,16 +267,19 @@ public final class MainActivity extends Activity {
         });
     }
     private void update(ChargeController.Snapshot s) {
-        headline.setText(s.soc >= 0 ? s.soc + "%" : "—");
+        ring.setSoc(s.soc);
+        usb.setText(s.usbPresent == 1 ? "USB connected" : s.usbPresent == 0 ? "USB disconnected" : "USB unknown");
+        usb.setTextColor(s.usbPresent == 1 ? GREEN : MUTE);
         detail.setText(s.mode());
+        if (!s.error.isEmpty()) { status.setText("ERROR: " + s.error); return; }
         boolean enabled = s.hookInstalled;
         updatingSwitch = true;
         control.setChecked(enabled);
         updatingSwitch = false;
-        if (firstSnapshot && s.start >= 0 && s.stop >= 0) {
+        if (firstSnapshot && s.error.isEmpty() && s.start >= 0 && s.stop >= 0) {
             if (enabled) {
-                startInput.setText(Integer.toString(s.start));
-                stopInput.setText(Integer.toString(s.stop));
+                startInput.setProgress(s.start);
+                stopInput.setProgress(s.stop);
             }
             firstSnapshot = false;
         }
