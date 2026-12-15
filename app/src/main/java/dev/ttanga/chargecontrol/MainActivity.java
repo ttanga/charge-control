@@ -108,7 +108,7 @@ public final class MainActivity extends Activity {
         controlsParams.topMargin = dp(8);
         outer.addView(controls, controlsParams);
 
-        control = new Switch(this);
+        control = new StaticSwitch();
         control.setChecked(getPreferences(MODE_PRIVATE).getBoolean("confirmed_enabled", false));
         control.jumpDrawablesToCurrentState();
         control.setText("Enable charge control");
@@ -174,6 +174,43 @@ public final class MainActivity extends Activity {
         syncControls();
         setContentView(scroll);
     }
+    // Render the actual checked state directly, without the platform thumb animator.
+    private final class StaticSwitch extends Switch {
+        private final Paint switchPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        StaticSwitch() {
+            super(MainActivity.this);
+            android.graphics.drawable.GradientDrawable placeholder = new android.graphics.drawable.GradientDrawable();
+            placeholder.setColor(Color.TRANSPARENT);
+            placeholder.setSize(dp(22), dp(24));
+            setThumbDrawable(placeholder);
+            android.graphics.drawable.GradientDrawable track = new android.graphics.drawable.GradientDrawable();
+            track.setColor(Color.TRANSPARENT);
+            track.setSize(dp(48), dp(28));
+            setTrackDrawable(track);
+            setSwitchMinWidth(dp(48));
+            setShowText(false);
+            setSplitTrack(false);
+            setMinHeight(dp(48));
+        }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            boolean rtl = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            float left = rtl ? getPaddingLeft() : getWidth() - getPaddingRight() - dp(48);
+            float top = (getHeight() - dp(28)) / 2f;
+            boolean checked = isChecked();
+            switchPaint.setColor(checked ? GREEN : Color.rgb(65,73,81));
+            switchPaint.setAlpha(isEnabled() ? 255 : 150);
+            canvas.drawRoundRect(left,top,left+dp(48),top+dp(28),dp(14),dp(14),switchPaint);
+            switchPaint.setColor(checked ? Color.rgb(20,40,32) : MUTE);
+            switchPaint.setAlpha(isEnabled() ? 255 : 180);
+            canvas.drawCircle(left+dp(checked != rtl ? 34 : 14),top+dp(14),dp(10),switchPaint);
+        }
+        @Override public void setChecked(boolean checked) {
+            super.setChecked(checked);
+            invalidate();
+        }
+    }
+
     private SeekBar threshold(LinearLayout parent, String name, TextView value, int min, int max, int initial) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
