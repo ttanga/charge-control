@@ -68,7 +68,7 @@ touch "$D/supervisor.enabled"
 nohup "$HOOK" </dev/null >/dev/null 2>&1 8>&- &
 i=0
 while [ "$i" -lt 15 ]; do
- if "$D/chargecontrold" status 2>/dev/null | grep -q "\"build_id\":\"$HASH\""; then
+ if "$D/chargecontrold" live-version 2>/dev/null | grep -q "\"build_id\":\"$HASH\""; then
    trap - EXIT
    rm -rf "$B"
    echo "Installed $HASH"

@@ -88,12 +88,13 @@ func liveCLI(args []string)(bool,error){
  case "set":
  if len(args)!=3{return true,errors.New("expected START STOP")}
  var e error;req.Start,e=strconv.Atoi(args[1]);if e!=nil{return true,e};req.Stop,e=strconv.Atoi(args[2]);if e!=nil{return true,e};req.Method="set_limits"
- case "status","enable","disable","get_config","get_logs":
+ case "version","status","enable","disable","get_config","get_logs":
  if len(args)!=1{return true,errors.New("unexpected arguments")}
  default:return false,nil
  }
  c,e:=net.DialTimeout("unix",socketName,2*time.Second);if e!=nil{return false,nil};defer c.Close()
  c.SetDeadline(time.Now().Add(5*time.Second))
+ if uid,e:=peerUID(c.(*net.UnixConn));e!=nil||uid!=0{return true,errors.New("untrusted daemon peer")}
  if e=json.NewEncoder(c).Encode(req);e!=nil{return true,e}
  var resp Response;if e=json.NewDecoder(io.LimitReader(c,1024*1024)).Decode(&resp);e!=nil{return true,e}
  if !resp.OK{return true,errors.New(resp.Error)}

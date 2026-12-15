@@ -17,7 +17,7 @@ import (
 )
 
 var version = "1.0.0"
-func buildID() string { p,e:=os.Executable();if e!=nil{return ""};f,e:=os.Open(p);if e!=nil{return ""};defer f.Close();h:=sha256.New();if _,e=io.Copy(h,f);e!=nil{return ""};return fmt.Sprintf("%x",h.Sum(nil)) }
+func buildID() string { f,e:=os.Open("/proc/self/exe");if e!=nil{return ""};defer f.Close();h:=sha256.New();if _,e=io.Copy(h,f);e!=nil{return ""};return fmt.Sprintf("%x",h.Sum(nil)) }
 const charger = "/sys/devices/platform/soc/soc:google,charger"
 const stateDir = "/data/adb/charge-control"
 
@@ -79,6 +79,7 @@ func run()error{
  if args[0]=="version"{fmt.Println(version);return nil}
  if args[0]=="build-id"{fmt.Println(buildID());return nil}
  if os.Geteuid()!=0{return errors.New("root required")}
+ if args[0]=="live-version"{handled,e:=liveCLI([]string{"version"});if !handled{return errors.New("daemon IPC unavailable")};return e}
  if args[0]!="run"&&args[0]!="init"{if handled,e:=liveCLI(args);handled{return e}}
  if e:=os.MkdirAll(*dir,0700);e!=nil{return e}
  if e:=os.Chmod(*dir,0700);e!=nil{return e}
