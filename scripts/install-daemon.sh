@@ -22,9 +22,11 @@ case "$ENABLED" in true|false) ;; *) exit 1;; esac
 [ "$("$BB" sha256sum "$S/chargecontrold" | cut -d ' ' -f1)" = "$HASH" ]
 mkdir -p "$D" /data/adb/service.d
 chmod 700 "$D"
+# BusyBox ash keeps explicitly opened descriptors available to flock.
+# Never pass the installation lock to the long-lived supervisor.
 if [ "${CC_INSTALL_LOCKED:-0}" != 1 ]; then
  export CC_INSTALL_LOCKED=1
- exec "$BB" flock -n "$D/install.lock" /system/bin/sh "$0" "$@"
+ exec "$BB" ash -c 'exec 9>"$1/install.lock"; shift; /data/adb/magisk/busybox flock -n 9 || { echo "Installer lock busy" >&2; exit 1; }; exec /data/adb/magisk/busybox ash "$@"' ash "$D" "$0" "$@"
 fi
 # Stop only the known executable, not an arbitrary PID.
 stop_service(){
@@ -58,7 +60,7 @@ rollback(){
  if [ -f "$B/hook" ]; then
    cp -p "$B/hook" "$HOOK"
    if [ -x "$D/chargecontrold" ]; then touch "$D/supervisor.enabled"; fi
-   "$BB" nohup "$HOOK" </dev/null >>"$D/supervisor.log" 2>&1 &
+   "$BB" nohup "$HOOK" 9>&- </dev/null >>"$D/supervisor.log" 2>&1 &
  else rm -f "$HOOK"; fi
  echo "Installation failed; rollback attempted" >&2
  exit 1
@@ -76,7 +78,7 @@ cp "$S/supervisor.sh" "$HOOK.new"
 chmod 700 "$HOOK.new"
 mv -f "$HOOK.new" "$HOOK"
 touch "$D/supervisor.enabled"
-"$BB" nohup "$HOOK" </dev/null >>"$D/supervisor.log" 2>&1 &
+"$BB" nohup "$HOOK" 9>&- </dev/null >>"$D/supervisor.log" 2>&1 &
 i=0
 while [ "$i" -lt 15 ]; do
  if "$D/chargecontrold" live-version 2>/dev/null | grep -q "\"build_id\":\"$HASH\""; then
