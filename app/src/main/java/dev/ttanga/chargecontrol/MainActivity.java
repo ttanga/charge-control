@@ -133,6 +133,7 @@ public final class MainActivity extends Activity {
         stopValue.setText(stopInput.getProgress() + "%");
         startInput.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar bar, int value, boolean user) {
+                if (value < 10 || value > 94) { bar.setProgress(Math.max(10, Math.min(94, value))); return; }
                 startValue.setText(value + "%");
                 if (value >= stopInput.getProgress()) stopInput.setProgress(value + 1);
                 if (user && !dragging) scheduleCommit();
@@ -142,6 +143,7 @@ public final class MainActivity extends Activity {
         });
         stopInput.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar bar, int value, boolean user) {
+                if (value < 11 || value > 95) { bar.setProgress(Math.max(11, Math.min(95, value))); return; }
                 stopValue.setText(value + "%");
                 if (value <= startInput.getProgress()) startInput.setProgress(value - 1);
                 if (user && !dragging) scheduleCommit();
@@ -190,9 +192,9 @@ public final class MainActivity extends Activity {
         row.addView(text(name, 15, WHITE), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(value);
         parent.addView(row);
-        SeekBar bar = new SeekBar(this);
-        bar.setMin(min);
-        bar.setMax(max);
+        SeekBar bar = new ThresholdBar(name.equals("Resume at"));
+        bar.setMin(0);
+        bar.setMax(100);
         bar.setProgress(initial);
         bar.setContentDescription(name);
         bar.setProgressTintList(ColorStateList.valueOf(GREEN));
@@ -201,6 +203,31 @@ public final class MainActivity extends Activity {
         return bar;
     }
 
+    private final class ThresholdBar extends SeekBar {
+        private final boolean resume;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ThresholdBar(boolean resume) { super(MainActivity.this); this.resume = resume; }
+        @Override protected synchronized void onDraw(Canvas canvas) {
+            if (!ready || control.isChecked()) { super.onDraw(canvas); return; }
+            float left = getPaddingLeft() + dp(8);
+            float right = getWidth() - getPaddingRight() - dp(8);
+            float y = getHeight() / 2f;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.rgb(65,73,81));
+            canvas.drawRoundRect(left,y-dp(2),right,y+dp(2),dp(2),dp(2),paint);
+            int saved = getProgress();
+            int actual = resume ? confirmedStart : confirmedStop;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(2));
+            paint.setColor(Color.argb(115,115,220,160));
+            canvas.drawCircle(left+(right-left)*saved/100f,y,dp(7),paint);
+            if (actual >= 0 && actual <= 100) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(MUTE);
+                canvas.drawCircle(left+(right-left)*actual/100f,y,dp(8),paint);
+            }
+        }
+    }
     private void scheduleCommit() {
         handler.removeCallbacks(commitSliders);
         handler.postDelayed(commitSliders, 350);
@@ -212,7 +239,14 @@ public final class MainActivity extends Activity {
             bar.setEnabled(enabled && !busy);
             bar.setProgressTintList(ColorStateList.valueOf(enabled ? GREEN : MUTE));
             bar.setThumbTintList(ColorStateList.valueOf(enabled ? GREEN : MUTE));
+            bar.invalidate();
         }
+        startValue.setText(enabled ? startInput.getProgress() + "%" : 
+                (ready && confirmedStart >= 0 ? confirmedStart + "%" : "—") + "  ·  Saved " + startInput.getProgress() + "%");
+        stopValue.setText(enabled ? stopInput.getProgress() + "%" :
+                (ready && confirmedStop >= 0 ? confirmedStop + "%" : "—") + "  ·  Saved " + stopInput.getProgress() + "%");
+        startInput.setContentDescription("Resume at " + startValue.getText());
+        stopInput.setContentDescription("Stop at " + stopValue.getText());
         startValue.setTextColor(enabled ? GREEN : MUTE);
         stopValue.setTextColor(enabled ? GREEN : MUTE);
     }
