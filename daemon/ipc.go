@@ -61,7 +61,7 @@ func(a *API)dispatch(req Request)Response{
  w:=a.w;c:=w.c
  fail:=func(e error)Response{return Response{Error:e.Error()}}
  switch req.Method{
- case "version":return Response{OK:true,Data:map[string]any{"version":version,"api_version":1}}
+ case "version":return Response{OK:true,Data:map[string]any{"version":version,"api_version":1,"build_id":buildID()}}
  case "status":return Response{OK:true,Data:status(w.h,c)}
  case "get_config":return Response{OK:true,Data:c}
  case "get_logs":

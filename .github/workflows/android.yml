@@ -43,6 +43,10 @@ jobs:
           echo "CC_VERSION_NAME=$version" >> "$GITHUB_ENV"
           echo "CC_VERSION_CODE=$code" >> "$GITHUB_ENV"
           echo "RELEASE_TAG=v$version" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.12'
+          cache: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

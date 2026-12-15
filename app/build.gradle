@@ -40,3 +40,13 @@ if (signingEnv.every { System.getenv(it) }) {
     }
     android.buildTypes.release.signingConfig android.signingConfigs.release
 }
+
+// Generate deterministic daemon assets for every APK variant.
+def daemonAssets = layout.buildDirectory.dir('generated/daemonAssets')
+tasks.register('buildChargeDaemon', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'bash', 'scripts/build-daemon.sh', daemonAssets.get().asFile.absolutePath
+    outputs.upToDateWhen { false }
+}
+android.sourceSets.main.assets.srcDir(daemonAssets)
+tasks.named('preBuild').configure { dependsOn 'buildChargeDaemon' }

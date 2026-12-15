@@ -2,6 +2,8 @@ package main
 
 import (
  "encoding/json"
+ "crypto/sha256"
+ "io"
  "errors"
  "flag"
  "fmt"
@@ -14,7 +16,8 @@ import (
  "time"
 )
 
-const version = "1.0.0"
+var version = "1.0.0"
+func buildID() string { p,e:=os.Executable();if e!=nil{return ""};f,e:=os.Open(p);if e!=nil{return ""};defer f.Close();h:=sha256.New();if _,e=io.Copy(h,f);e!=nil{return ""};return fmt.Sprintf("%x",h.Sum(nil)) }
 const charger = "/sys/devices/platform/soc/soc:google,charger"
 const stateDir = "/data/adb/charge-control"
 
@@ -60,7 +63,7 @@ func save(dir string,c Config)error{
  d,e:=os.Open(dir);if e!=nil{return e};defer d.Close();return d.Sync()
 }
 func status(h Hardware,c Config)map[string]any{
- m:=map[string]any{"version":version,"api_version":1,"desired":c}
+ m:=map[string]any{"version":version,"api_version":1,"build_id":buildID(),"desired":c}
  a,b,e:=h.thresholds();if e!=nil{m["threshold_error"]=e.Error()}else{m["start"]=a;m["stop"]=b;m["actual_enabled"]=a>=10&&b<=95&&a<b;m["matches_desired"]=(c.Enabled&&a==c.Start&&b==c.Stop)||(!c.Enabled&&a==0&&b==100)}
  for k,p:=range map[string]string{"soc":"maxfg/capacity","android_soc":"battery/capacity","current_ua":"maxfg/current_now","voltage_uv":"battery/voltage_now","temperature":"battery/temp","usb_max":"usb/current_max","usb_present":"usb/present","charge_disable":"battery/charge_disable"}{
  if v,e:=readInt(filepath.Join(h.power,p));e==nil{m[k]=v}else{m[k]=nil}
@@ -74,6 +77,7 @@ func run()error{
  flag.Parse()
  args:=flag.Args();if len(args)==0{return errors.New("commands: init START STOP, status, set START STOP, enable, disable, run, version")}
  if args[0]=="version"{fmt.Println(version);return nil}
+ if args[0]=="build-id"{fmt.Println(buildID());return nil}
  if os.Geteuid()!=0{return errors.New("root required")}
  if args[0]!="run"&&args[0]!="init"{if handled,e:=liveCLI(args);handled{return e}}
  if e:=os.MkdirAll(*dir,0700);e!=nil{return e}
