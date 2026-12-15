@@ -23,11 +23,11 @@ The controller writes **stop**, then **start**, verifies both, and installs a sm
 Requires JDK 17, Android SDK Platform 36 and Gradle 9.9.1 (AGP 9.1.1). The local build script uses the existing Gradle, Java and Android SDK from the environment without installing another Gradle or JDK.
 
 ```sh
-bash scripts/build-apk.sh
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+bash scripts/build-apk.sh 1.0.0
+adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-Or after a successful CI build, download the artifact from [Actions](../../actions). Debug APKs use application ID `dev.ttanga.chargecontrol.debug`; signed release APKs use `dev.ttanga.chargecontrol`. The two variants cannot update one another.
+Or after a successful CI build, download the artifact from [Actions](../../actions). Local script and GitHub Actions both build signed release APKs with application ID `dev.ttanga.chargecontrol`. They can update each other when signed with the same permanent key and the incoming versionCode is equal or higher. The old debug package is separate; turn off its charge control and uninstall it before migrating to release.
 
 ### Release signing
 
@@ -42,7 +42,7 @@ These paths are created when the local signing setup script is run. Open the dir
 Generate a **single permanent keystore** and keep the original and passwords in secure storage. The private key **must not** be committed. Set repository Actions secrets:
 `CC_KEYSTORE_B64` (base64 contents of JKS), `CC_KEYSTORE_PASSWORD`, `CC_KEY_ALIAS`, `CC_KEY_PASSWORD`.
 
-In GitHub Actions → Android APK → Run workflow, select `main` and enter a version such as `1.0.0` to build, sign, verify and publish a release with tag `v1.0.0`. Leave the version empty for a debug build. Builds run only on manual workflow dispatch; pushes, pull requests and tag pushes do not trigger builds or releases. The APK versionName matches the release version; versionCode is MAJOR × 1000000 + MINOR × 1000 + PATCH (minor and patch 0–999, Android versionCode limit 2100000000). Use a new, increasing version for each release. With missing secrets the release job intentionally fails rather than distributing an untrusted or randomly signed APK.
+In GitHub Actions → Android APK → Run workflow, select `main` and enter a version such as `1.0.0` to build, sign, verify and publish a release with tag `v1.0.0`. A version is required for both local and GitHub builds. Local builds do not publish releases. Use the same version for repeated local tests or a higher version when updating an installed newer APK. Builds run only on manual workflow dispatch; pushes, pull requests and tag pushes do not trigger builds or releases. The APK versionName matches the release version; versionCode is MAJOR × 1000000 + MINOR × 1000 + PATCH (minor and patch 0–999, Android versionCode limit 2100000000). Use a new, increasing version for each release. With missing secrets the release job intentionally fails rather than distributing an untrusted or randomly signed APK.
 
 ### Installation from GitHub Releases
 
