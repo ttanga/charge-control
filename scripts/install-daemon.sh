@@ -22,8 +22,10 @@ case "$ENABLED" in true|false) ;; *) exit 1;; esac
 [ "$("$BB" sha256sum "$S/chargecontrold" | cut -d ' ' -f1)" = "$HASH" ]
 mkdir -p "$D" /data/adb/service.d
 chmod 700 "$D"
-exec 8>"$D/install.lock"
-"$BB" flock -n 8
+if [ "${CC_INSTALL_LOCKED:-0}" != 1 ]; then
+ export CC_INSTALL_LOCKED=1
+ exec "$BB" flock -n "$D/install.lock" /system/bin/sh "$0" "$@"
+fi
 # Stop only the known executable, not an arbitrary PID.
 stop_service(){
  rm -f "$D/supervisor.enabled"
@@ -32,7 +34,7 @@ stop_service(){
    n="${p#/proc/}"; kill "${n%/exe}" 2>/dev/null || true
  done
  # Wait for supervisor to release its lock.
- (exec 9>"$D/supervisor.lock"; "$BB" flock -w 20 9)
+ "$BB" flock -w 20 "$D/supervisor.lock" /system/bin/true
 }
 stop_service
 B="$(mktemp -d "$D/rollback.XXXXXX")"
@@ -47,7 +49,7 @@ rollback(){
  if [ -f "$B/hook" ]; then
    cp -p "$B/hook" "$HOOK"
    if [ -x "$D/chargecontrold" ]; then touch "$D/supervisor.enabled"; fi
-   "$BB" nohup "$HOOK" </dev/null >>"$D/supervisor.log" 2>&1 8>&- &
+   "$BB" nohup "$HOOK" </dev/null >>"$D/supervisor.log" 2>&1 &
  else rm -f "$HOOK"; fi
  echo "Installation failed; rollback attempted" >&2
  exit 1
@@ -65,7 +67,7 @@ cp "$S/supervisor.sh" "$HOOK.new"
 chmod 700 "$HOOK.new"
 mv -f "$HOOK.new" "$HOOK"
 touch "$D/supervisor.enabled"
-nohup "$HOOK" </dev/null >/dev/null 2>&1 8>&- &
+"$BB" nohup "$HOOK" </dev/null >>"$D/supervisor.log" 2>&1 &
 i=0
 while [ "$i" -lt 15 ]; do
  if "$D/chargecontrold" live-version 2>/dev/null | grep -q "\"build_id\":\"$HASH\""; then
