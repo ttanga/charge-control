@@ -1,0 +1,42 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'dev.ttanga.chargecontrol'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'dev.ttanga.chargecontrol'
+        minSdk 28
+        targetSdk 35
+        versionCode 1
+        versionName '0.0.1'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug { applicationIdSuffix '.debug' }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+def signingEnv = ['CC_KEYSTORE_FILE', 'CC_KEYSTORE_PASSWORD', 'CC_KEY_ALIAS', 'CC_KEY_PASSWORD']
+if (signingEnv.every { System.getenv(it) }) {
+    android.signingConfigs {
+        release {
+            storeFile file(System.getenv('CC_KEYSTORE_FILE'))
+            storePassword System.getenv('CC_KEYSTORE_PASSWORD')
+            keyAlias System.getenv('CC_KEY_ALIAS')
+            keyPassword System.getenv('CC_KEY_PASSWORD')
+        }
+    }
+    android.buildTypes.release.signingConfig android.signingConfigs.release
+}

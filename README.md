@@ -1,0 +1,56 @@
+# Charge Control 0.0.1
+
+Small root-only Android application for **Google Pixel 3**, using the native Google charger sysfs thresholds rather than ACC. No AndroidX, Compose, third-party runtime libraries or native binaries. Its only ABI target is ARM64 for any native dependencies; pure Java bytecode itself is ABI-independent.
+
+## Tested hardware interface
+
+```
+/sys/devices/platform/soc/soc:google,charger/charge_start_level
+/sys/devices/platform/soc/soc:google,charger/charge_stop_level
+/sys/class/power_supply/maxfg/capacity
+/sys/class/power_supply/maxfg/current_now
+/sys/class/power_supply/battery/capacity
+/sys/class/power_supply/battery/charge_disable
+/sys/class/power_supply/usb/current_max
+```
+
+The controller writes **stop**, then **start**, verifies both, and installs a small `/data/adb/service.d/charge-control.sh` Magisk boot script. The script retries until sysfs becomes available, then applies the same thresholds without needing the app to remain running. Turning control **off** removes the script and restores **start=0, stop=100**. It verifies the read-back and reports errors explicitly. The app never writes `charge_disable`.
+
+**Important:** ACC must remain disabled. This is an experimental 0.0.1; successful short tests do not prove months of unattended reliability. Verify reconnect and reboot before relying on it. No automatic recovery if root or Magisk boot support is lost.
+
+### Build
+
+Requires JDK 17, Android SDK Platform 35 and Gradle 8.13.
+
+```sh
+gradle :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Or after a successful CI build, download the artifact from [Actions](../../actions). Debug APKs use application ID `dev.ttanga.chargecontrol.debug`; signed release APKs use `dev.ttanga.chargecontrol`. The two variants cannot update one another.
+
+### Release signing
+
+Generate a **single permanent keystore** and keep the original and passwords in secure storage. The private key **must not** be committed. Set repository Actions secrets:
+`CC_KEYSTORE_B64` (base64 contents of JKS), `CC_KEYSTORE_PASSWORD`, `CC_KEY_ALIAS`, `CC_KEY_PASSWORD`.
+
+Tag `v0.0.1` to build, verify signature and attach `charge-control-v0.0.1-arm64.apk` to a GitHub Release. With missing secrets the release job intentionally fails rather than distributing an untrusted or randomly signed APK.
+
+### Installation from GitHub Releases
+
+```sh
+mkdir -p ~/projects
+git clone https://github.com/ttanga/charge-control.git ~/projects/charge-control
+cd ~/projects/charge-control
+gh release download v0.0.1 --pattern '*.apk'
+adb install -r charge-control-v0.0.1-arm64.apk
+```
+
+The `gh` CLI needs to be installed and authenticated for private repositories. You can specify `adb -s SERIAL` if multiple devices are connected.
+
+### Operational notes
+
+- Android's displayed SOC and `maxfg/capacity` can differ; the latter is used for the thresholds.
+- Near-zero battery current when charge is disabled suggests external-power operation; it does **not** prove a complete electrical bypass.
+- To check the persistent Magisk boot script: `adb shell su -c 'ls -l /data/adb/service.d/charge-control.sh'`.
+- Reset manually (if you lose UI access): `adb shell "su -c 'rm -f /data/adb/service.d/charge-control.sh; echo 0 > /sys/devices/platform/soc/soc:google,charger/charge_start_level; echo 100 > /sys/devices/platform/soc/soc:google,charger/charge_stop_level'"`.
