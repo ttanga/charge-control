@@ -7,6 +7,8 @@ import (
  "fmt"
  "io"
  "net/http"
+ "net"
+ "crypto/x509"
  "os"
  "path/filepath"
  "regexp"
@@ -38,9 +40,9 @@ func telegramPublic(t TelegramConfig)map[string]any{return map[string]any{"confi
 var tgHTTP=&http.Client{Timeout:35*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
 func telegramCall(t TelegramConfig,method string,payload any,out any)error{
  b,e:=json.Marshal(payload);if e!=nil{return e}
- r,e:=tgHTTP.Post("https://api.telegram.org/bot"+t.Token+"/"+method,"application/json",bytes.NewReader(b));if e!=nil{return errors.New("Telegram network request failed")};defer r.Body.Close()
+ r,e:=tgHTTP.Post("https://api.telegram.org/bot"+t.Token+"/"+method,"application/json",bytes.NewReader(b));if e!=nil{var dns *net.DNSError; var cert x509.UnknownAuthorityError; var host x509.HostnameError; var invalid x509.CertificateInvalidError; var ne net.Error; switch {case errors.As(e,&dns):return errors.New("Telegram DNS resolution failed");case errors.As(e,&cert)||errors.As(e,&host)||errors.As(e,&invalid):return errors.New("Telegram TLS certificate verification failed");case errors.As(e,&ne)&&ne.Timeout():return errors.New("Telegram network timeout");default:return errors.New("Telegram HTTPS connection failed")}};defer r.Body.Close()
  var envelope struct{OK bool `json:"ok"`;Result json.RawMessage `json:"result"`}
- if e=json.NewDecoder(io.LimitReader(r.Body,1024*1024)).Decode(&envelope);e!=nil||!envelope.OK||r.StatusCode!=200{return errors.New("Telegram API request failed")}
+ if e=json.NewDecoder(io.LimitReader(r.Body,1024*1024)).Decode(&envelope);e!=nil||!envelope.OK||r.StatusCode!=200{return fmt.Errorf("Telegram API request failed (HTTP %d)",r.StatusCode)}
  if out!=nil{return json.Unmarshal(envelope.Result,out)};return nil
 }
 func sendTelegram(t TelegramConfig,msg string)error{return telegramCall(t,"sendMessage",map[string]any{"chat_id":t.ChatID,"text":msg},nil)}

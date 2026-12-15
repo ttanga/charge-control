@@ -5,8 +5,18 @@ cd "$(dirname "$0")/../daemon"
 version="$(cat VERSION)"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 mkdir -p "$out/daemon"
-export GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=android GOARCH=arm64
-go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.version=$version" -o "$out/daemon/chargecontrold" .
+# Use Android libc getaddrinfo rather than the standalone Go DNS resolver.
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+ndk="${ANDROID_NDK_HOME:-$sdk/ndk/27.2.12479018}"
+case "$(uname -s)" in
+  Darwin) host=darwin-x86_64 ;;
+  Linux) host=linux-x86_64 ;;
+  *) echo "Unsupported NDK build host" >&2; exit 1 ;;
+esac
+export CC="$ndk/toolchains/llvm/prebuilt/$host/bin/aarch64-linux-android28-clang"
+test -x "$CC" || { echo "Install Android NDK 27.2.12479018 or set ANDROID_NDK_HOME" >&2; exit 1; }
+export GOTOOLCHAIN=local CGO_ENABLED=1 GOOS=android GOARCH=arm64
+go build -tags netcgo -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.version=$version" -o "$out/daemon/chargecontrold" .
 if command -v sha256sum >/dev/null; then hash="$(sha256sum "$out/daemon/chargecontrold" | cut -d ' ' -f1)"; else hash="$(shasum -a 256 "$out/daemon/chargecontrold" | cut -d ' ' -f1)"; fi
 printf '{"version":"%s","build_id":"%s","api_version":1}\n' "$version" "$hash" > "$out/daemon/manifest.json"
 cp ../scripts/daemon-supervisor.sh "$out/daemon/supervisor.sh"

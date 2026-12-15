@@ -55,8 +55,8 @@ final class TelegramSettings {
         test.setOnClickListener(v->{
             active.accept(false);status.setText("Testing saved settings…");
             new Thread(()->{
-                boolean ok=false;try{ok=ChargeController.request(new JSONObject().put("method","test_telegram"),42000).optBoolean("sent");}catch(Exception ignored){}
-                final boolean sent=ok;a.runOnUiThread(()->{if(!dialog.isShowing())return;status.setText(sent?"Test message sent.":"Test failed. Check saved settings, network and start the bot.");active.accept(true);});
+                String result;try{result=ChargeController.request(new JSONObject().put("method","test_telegram"),42000).optBoolean("sent")?"Test message sent.":"Test failed.";}catch(Exception e){result="Test failed: "+e.getMessage();}
+                final String message=result;a.runOnUiThread(()->{if(!dialog.isShowing())return;status.setText(message);active.accept(true);});
             },"telegram-test").start();
         });
     }
