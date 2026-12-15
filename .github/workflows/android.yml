@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 1.0.0); leave empty for debug APK'
-        required: false
+        description: 'Release version (e.g. 1.0.0)'
+        required: true
         type: string
-        default: ''
+        default: '1.0.0'
 
 permissions:
   contents: read
@@ -29,8 +29,8 @@ jobs:
             version="$INPUT_VERSION"
           fi
           if [[ -z "$version" ]]; then
-            echo "release=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "::error::Release version required"
+            exit 1
           fi
           if [[ ! "$version" =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
             echo "::error::Expected MAJOR.MINOR.PATCH (minor and patch 0-999)"
@@ -73,14 +73,9 @@ jobs:
           echo "CC_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
       - name: Build APK
         run: |
-          if [[ -n "${RELEASE_TAG:-}" ]]; then
-            gradle :app:assembleRelease --no-daemon
-            test -f app/build/outputs/apk/release/app-release.apk
-            cp app/build/outputs/apk/release/app-release.apk charge-control-${RELEASE_TAG}-arm64.apk
-          else
-            gradle :app:assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk charge-control-debug.apk
-          fi
+          gradle :app:assembleRelease --no-daemon
+          test -f app/build/outputs/apk/release/app-release.apk
+          cp app/build/outputs/apk/release/app-release.apk charge-control-${RELEASE_TAG}-arm64.apk
       - name: Verify signed APK
         if: steps.version.outputs.release == 'true'
         run: |
