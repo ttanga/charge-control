@@ -8,9 +8,9 @@ BB=/data/adb/magisk/busybox
 S="${1:?root-private staging directory}"
 UID_APP="${2:?application UID}"
 HASH="${3:?expected SHA256}"
-START="${4:?migration start}"
-STOP="${5:?migration stop}"
-ENABLED="${6:?migration enabled true/false}"
+START=50
+STOP=60
+ENABLED=false
 [ "$(id -u)" = 0 ]
 case "$UID_APP" in ''|*[!0-9]*) exit 1;; esac
 [ "$UID_APP" -ge 10000 ]

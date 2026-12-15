@@ -1,5 +1,3 @@
 # Installer backend
 
-The installer is packaged as an asset. It is not yet called by the Android UI. The future privileged bootstrap must copy the trusted assets to a root-owned 0700 staging directory and supply the trusted package UID, expected binary hash and migration limits/enabled state. Do not run manually on a production phone yet.
-
-The backend preserves existing configuration, replaces the legacy hook, starts the supervisor, checks the reported build ID and attempts rollback on failure. Root staging, supervisor hash verification, crash-safe rollback, live IPC verification (rather than offline CLI fallback), and SELinux/device testing remain integration requirements.
+Clean installation only; disable legacy Charge Control before uninstalling its APK. No legacy settings migration. Initial configuration is disabled with saved limits 50–60. Subsequent daemon updates preserve config. Root installer accepts staging directory, app UID and expected binary SHA256. Android integration, live IPC verification and rollback testing remain pending.
