@@ -2,6 +2,10 @@ package dev.ttanga.chargecontrol;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.io.BufferedWriter;
+import java.io.OutputStreamWriter;
+import java.util.UUID;
+import java.util.concurrent.FutureTask;
 import java.util.Locale;
 import java.util.Map;
 import java.util.HashMap;
@@ -20,41 +24,63 @@ final class ChargeController {
     static final class Snapshot {
         int soc = -1, androidSoc = -1, start = -1, stop = -1, chargeDisable = -1;
         long currentUa = Long.MIN_VALUE, voltageUv = Long.MIN_VALUE;
-        int temp = Integer.MIN_VALUE, usbMax = -1;
+        int temp = Integer.MIN_VALUE, usbMax = -1, usbPresent = -1;
         boolean hookInstalled;
         String status = "Unknown";
         String error = "";
 
         String mode() {
             if (!error.isEmpty()) return "Read error";
-            if (usbMax <= 0) return "No usable USB power / unknown";
+            if (usbPresent == 0) return "USB disconnected";
             if (chargeDisable == 1 && currentUa != Long.MIN_VALUE && Math.abs(currentUa) < 30000) return "Battery idle (external power)";
-            if (currentUa < -30000) return "Charging";
+            if (currentUa != Long.MIN_VALUE && currentUa < -30000) return "Charging";
             if (currentUa != Long.MIN_VALUE && currentUa > 30000) return "Discharging";
             return "Near-zero battery current";
         }
     }
 
-    private static Result exec(String script) {
-        Process p = null;
+    private static Process shell;
+    private static BufferedReader reader;
+    private static BufferedWriter writer;
+
+    static synchronized void close() {
+        if (shell != null) shell.destroyForcibly();
+        shell = null;
+        reader = null;
+        writer = null;
+    }
+
+    private static synchronized Result exec(String script) {
         try {
-            p = new ProcessBuilder("su", "-c", script).redirectErrorStream(true).start();
-            if (!p.waitFor(20, TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-                return new Result(false, "Root command timed out (Magisk permission?)");
+            if (shell == null || !shell.isAlive()) {
+                close();
+                shell = new ProcessBuilder("su").redirectErrorStream(true).start();
+                reader = new BufferedReader(new InputStreamReader(shell.getInputStream()));
+                writer = new BufferedWriter(new OutputStreamWriter(shell.getOutputStream()));
             }
-            StringBuilder out = new StringBuilder();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            String marker = "CC_" + UUID.randomUUID().toString().replace("-", "");
+            final BufferedReader input = reader;
+            final BufferedWriter output = writer;
+            FutureTask<Result> task = new FutureTask<>(() -> {
+                output.write("(\n" + script + "\n)\nprintf '\\n" + marker + ":%s\\n' \"$?\"\n");
+                output.flush();
+                StringBuilder result = new StringBuilder();
                 String line;
-                while ((line = br.readLine()) != null && out.length() < 12000) {
-                    out.append(line).append('\n');
+                while ((line = input.readLine()) != null) {
+                    if (line.startsWith(marker + ":")) {
+                        return new Result(line.equals(marker + ":0"), result.toString().trim());
+                    }
+                    if (result.length() < 12000) result.append(line).append('\n');
                 }
-            }
-            String result = out.toString().trim();
-            return new Result(p.exitValue() == 0, result.isEmpty() ? "exit=" + p.exitValue() : result);
+                throw new java.io.IOException("Root shell closed");
+            });
+            Thread thread = new Thread(task, "charge-root-io");
+            thread.setDaemon(true);
+            thread.start();
+            return task.get(20, TimeUnit.SECONDS);
         } catch (Exception ex) {
-            if (p != null) p.destroyForcibly();
-            return new Result(false, ex.getClass().getSimpleName() + ": " + ex.getMessage());
+            close();
+            return new Result(false, "Root session failed: " + ex);
         }
     }
 
@@ -107,7 +133,7 @@ final class ChargeController {
                 "for spec in " +
                 "soc:maxfg/capacity androidSoc:battery/capacity " +
                 "currentUa:maxfg/current_now voltageUv:battery/voltage_now " +
-                "temp:battery/temp usbMax:usb/current_max " +
+                "temp:battery/temp usbMax:usb/current_max usbPresent:usb/present " +
                 "chargeDisable:battery/charge_disable status:maxfg/status; do " +
                 "k=$(echo \"$spec\" | cut -d: -f1); f=$(echo \"$spec\" | cut -d: -f2); " +
                 "v=$(cat \"$P/$f\" 2>/dev/null); " +
@@ -134,6 +160,7 @@ final class ChargeController {
         s.voltageUv = longNum(fields.get("voltageUv"), Long.MIN_VALUE);
         s.temp = num(fields.get("temp"), Integer.MIN_VALUE);
         s.usbMax = num(fields.get("usbMax"), -1);
+        s.usbPresent = num(fields.get("usbPresent"), -1);
         s.status = fields.containsKey("status") ? fields.get("status") : "Unknown";
         s.hookInstalled = "1".equals(fields.get("hook"));
         if (s.start < 0 || s.stop < 0) s.error = "Native charger threshold files unavailable";
