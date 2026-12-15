@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # Root-only installer backend. Caller must stage trusted APK assets in a root-private directory.
-set -eu
+set -eux
 umask 077
 D=/data/adb/charge-control
 HOOK=/data/adb/service.d/charge-control.sh
@@ -18,7 +18,7 @@ case "$START:$STOP" in *[!0-9:]*) exit 1;; esac
 [ "$START" -ge 10 ] && [ "$STOP" -le 95 ] && [ "$START" -lt "$STOP" ] || exit 1
 case "$ENABLED" in true|false) ;; *) exit 1;; esac
 [ -x "$BB" ]
-[ "$(stat -c %u:%a "$S")" = 0:700 ]
+[ "$("$BB" stat -c %u:%a "$S")" = 0:700 ]
 [ "$("$BB" sha256sum "$S/chargecontrold" | cut -d ' ' -f1)" = "$HASH" ]
 mkdir -p "$D" /data/adb/service.d
 chmod 700 "$D"
@@ -47,7 +47,7 @@ rollback(){
  if [ -f "$B/hook" ]; then
    cp -p "$B/hook" "$HOOK"
    if [ -x "$D/chargecontrold" ]; then touch "$D/supervisor.enabled"; fi
-   nohup "$HOOK" </dev/null >/dev/null 2>&1 8>&- &
+   "$BB" nohup "$HOOK" </dev/null >>"$D/supervisor.log" 2>&1 8>&- &
  else rm -f "$HOOK"; fi
  echo "Installation failed; rollback attempted" >&2
  exit 1

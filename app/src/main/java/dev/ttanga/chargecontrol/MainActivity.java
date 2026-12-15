@@ -130,7 +130,11 @@ public final class MainActivity extends Activity {
         outer.addView(serviceButton);
         serviceButton.setOnClickListener(v -> action("Installing service", () -> {
             ChargeController.Result r=ServiceInstaller.install(this);
-            runOnUiThread(() -> showResult(r));
+            runOnUiThread(() -> {
+                String log="";
+                try(java.io.InputStream in=openFileInput("installer.log")){java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);log=out.toString("UTF-8");}catch(Exception ignored){}
+                new android.app.AlertDialog.Builder(this).setTitle(r.ok?"Service installed":"Installation failed").setMessage(r.message+"\n\n"+log).setPositiveButton("OK",null).show();
+            });
         }));
 
         Button telegramButton=new Button(this);
