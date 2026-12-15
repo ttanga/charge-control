@@ -20,10 +20,10 @@ The controller writes **stop**, then **start**, verifies both, and installs a sm
 
 ### Build
 
-Requires JDK 17, Android SDK Platform 35 and Gradle 8.13.
+Requires JDK 17 and Android SDK Platform 35. The local build script downloads Gradle 8.13 into a user cache and verifies its distribution checksum; it does not use or replace system Gradle. On macOS it selects JDK 17 automatically.
 
 ```sh
-gradle :app:assembleDebug
+bash scripts/build-apk.sh
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
