@@ -128,6 +128,15 @@ public final class MainActivity extends Activity {
         control = new Switch(this);
         control.setChecked(getPreferences(MODE_PRIVATE).getBoolean("confirmed_enabled", false));
         control.jumpDrawablesToCurrentState();
+        // Checked colors must not depend on temporary input availability.
+        int[][] switchStates = new int[][] {
+            new int[] { android.R.attr.state_checked },
+            new int[] {}
+        };
+        control.setThumbTintList(new ColorStateList(switchStates,
+            new int[] { GREEN, MUTE }));
+        control.setTrackTintList(new ColorStateList(switchStates,
+            new int[] { Color.rgb(45,105,75), Color.rgb(65,73,81) }));
         control.setText("Enable charge control");
         control.setTextColor(WHITE);
         control.setTextSize(17);
