@@ -70,10 +70,12 @@ func status(h Hardware,c Config)map[string]any{
 }
 func run()error{
  dir:=flag.String("state-dir",stateDir,"private state directory")
+ uid:=flag.Int("app-uid",-1,"authorized Android app UID")
  flag.Parse()
  args:=flag.Args();if len(args)==0{return errors.New("commands: init START STOP, status, set START STOP, enable, disable, run, version")}
  if args[0]=="version"{fmt.Println(version);return nil}
  if os.Geteuid()!=0{return errors.New("root required")}
+ if args[0]!="run"&&args[0]!="init"{if handled,e:=liveCLI(args);handled{return e}}
  if e:=os.MkdirAll(*dir,0700);e!=nil{return e}
  if e:=os.Chmod(*dir,0700);e!=nil{return e}
  h:=Hardware{charger,"/sys/class/power_supply"}
@@ -95,9 +97,10 @@ func run()error{
  case "run":
  w:=watchdog{h:h,c:c,dir:*dir}
  w.check()
+ api,e:=startAPI(&w,*uid);if e!=nil{return e};defer api.Close()
  ctx:=make(chan os.Signal,1);signal.Notify(ctx,syscall.SIGTERM,syscall.SIGINT);defer signal.Stop(ctx)
  ticker:=time.NewTicker(30*time.Second);defer ticker.Stop()
- for{select{case <-ctx:return nil;case <-ticker.C: w.check()
+ for{select{case <-ctx:return nil;case <-ticker.C: api.mu.Lock();w.check();api.mu.Unlock()
  }}
  default:return errors.New("unknown command")
  }
