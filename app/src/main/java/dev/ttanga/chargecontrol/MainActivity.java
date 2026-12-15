@@ -109,6 +109,8 @@ public final class MainActivity extends Activity {
         outer.addView(controls, controlsParams);
 
         control = new Switch(this);
+        control.setChecked(getPreferences(MODE_PRIVATE).getBoolean("confirmed_enabled", false));
+        control.jumpDrawablesToCurrentState();
         control.setText("Enable charge control");
         control.setTextColor(WHITE);
         control.setTextSize(17);
@@ -364,7 +366,9 @@ public final class MainActivity extends Activity {
         boolean enabled = s.hookInstalled;
         updatingSwitch = true;
         control.setChecked(enabled);
+        control.jumpDrawablesToCurrentState();
         updatingSwitch = false;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("confirmed_enabled", enabled).apply();
         if (!dragging && (firstSnapshot || s.start != confirmedStart || s.stop != confirmedStop) && s.start >= 0 && s.stop >= 0) {
             if (enabled && s.start >= 10 && s.stop <= 95 && s.start < s.stop) {
                 startInput.setProgress(s.start);
