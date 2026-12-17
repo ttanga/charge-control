@@ -24,6 +24,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        if(!TelegramSettings.scanResult(request,result,data))super.onActivityResult(request,result,data);
+    }
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Switch control;
