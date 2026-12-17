@@ -20,6 +20,8 @@ case "$ENABLED" in true|false) ;; *) exit 1;; esac
 [ -x "$BB" ]
 [ "$("$BB" stat -c %u:%a "$S")" = 0:700 ]
 [ "$("$BB" sha256sum "$S/chargecontrold" | cut -d ' ' -f1)" = "$HASH" ]
+chmod 700 "$S/chargecontrold"
+"$S/chargecontrold" probe
 mkdir -p "$D" /data/adb/service.d
 chmod 700 "$D"
 # BusyBox ash keeps explicitly opened descriptors available to flock.
