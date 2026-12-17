@@ -87,7 +87,7 @@ func(a *API)dispatch(req Request)Response{
  if e:=save(w.dir,c);e!=nil{return fail(e)}
  w.c=c
  event(w.dir,fmt.Sprintf("configuration changed: enabled=%t limits=%d-%d",c.Enabled,c.Start,c.Stop))
- if e:=w.h.apply(c);e!=nil{return fail(e)}
+ if req.Method!="set_limits"||c.Enabled{if e:=w.h.apply(c);e!=nil{return fail(e)}}
  return Response{OK:true,Data:status(w.h,c)}
 }
 func liveCLI(args []string)(bool,error){
