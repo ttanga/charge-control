@@ -14,3 +14,14 @@ func TestDispatch(t *testing.T){
  if !a.dispatch(Request{Method:"disable"}).OK{t.Fatal("disable failed")}
  if a.dispatch(Request{Method:"shell"}).OK{t.Fatal("unknown accepted")}
 }
+
+func TestSetLimitsWhileDisabled(t *testing.T){
+ d:=t.TempDir();h:=Hardware{d,d}
+ w:=watchdog{h:h,c:Config{false,50,60},dir:d};a:=API{w:&w}
+ // Missing hardware must not prevent saving limits while disabled.
+ if r:=a.dispatch(Request{Method:"set_limits",Start:20,Stop:30});!r.OK{t.Fatal(r.Error)}
+ if c,e:=load(d);e!=nil||c!=(Config{false,20,30}){t.Fatalf("%+v %v",c,e)}
+ for k,v:=range map[string]string{"charge_start_level":"0","charge_stop_level":"100"}{if e:=os.WriteFile(filepath.Join(d,k),[]byte(v),0600);e!=nil{t.Fatal(e)}}
+ if r:=a.dispatch(Request{Method:"enable"});!r.OK{t.Fatal(r.Error)}
+ if status(h,w.c)["matches_desired"]!=true{t.Fatal("hardware mismatch")}
+}
