@@ -52,3 +52,5 @@ tasks.register('buildChargeDaemon', Exec) {
 // Register a concrete path; preBuild explicitly depends on its producer.
 android.sourceSets.main.assets.srcDir(daemonAssets.get().asFile.absolutePath)
 tasks.named('preBuild').configure { dependsOn 'buildChargeDaemon' }
+
+ dependencies { implementation "com.journeyapps:zxing-android-embedded:4.3.0" }
