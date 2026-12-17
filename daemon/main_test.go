@@ -16,3 +16,26 @@ func TestApply(t *testing.T){
  if e:=os.Remove(filepath.Join(d,"charge_stop_level"));e!=nil{t.Fatal(e)}
  if e:=h.apply(Config{true,50,60});e==nil{t.Fatal("missing sysfs accepted")}
 }
+
+func TestDetectCharger(t *testing.T){
+ for _,rel:=range []string{"google,charger","soc/soc:google,charger"}{
+  t.Run(rel,func(t *testing.T){
+   root:=t.TempDir();base:=filepath.Join(root,rel)
+   if _,e:=detectCharger(root);e==nil{t.Fatal("missing charger accepted")}
+   if e:=os.MkdirAll(base,0700);e!=nil{t.Fatal(e)}
+   for k,v:=range map[string]string{"charge_start_level":"0","charge_stop_level":"100"}{
+    if e:=os.WriteFile(filepath.Join(base,k),[]byte(v),0600);e!=nil{t.Fatal(e)}
+   }
+   got,e:=detectCharger(root);if e!=nil||got!=base{t.Fatalf("%s %v",got,e)}
+  })
+ }
+}
+func TestStatusOptionalFields(t *testing.T){
+ d:=t.TempDir();b:=filepath.Join(d,"battery")
+ if e:=os.Mkdir(b,0700);e!=nil{t.Fatal(e)}
+ for k,v:=range map[string]string{"status":"Charging","current_now":"293437"}{
+  if e:=os.WriteFile(filepath.Join(b,k),[]byte(v),0600);e!=nil{t.Fatal(e)}
+ }
+ s:=status(Hardware{d,d},Config{false,50,60})
+ if s["battery_status"]!="Charging"||s["current_ua"]!=293437||s["charge_disable"]!=nil{t.Fatalf("%v",s)}
+}
