@@ -46,3 +46,12 @@ func TestStatusOptionalFields(t *testing.T){
  s:=status(Hardware{d,d},Config{false,50,60})
  if s["battery_status"]!="Charging"||s["current_ua"]!=293437||s["charge_disable"]!=nil{t.Fatalf("%v",s)}
 }
+
+func TestApplySkipsUnchangedThresholds(t *testing.T){
+ d:=t.TempDir();h:=Hardware{d,d}
+ for k,v:=range map[string]string{"charge_start_level":"0","charge_stop_level":"100"}{if e:=os.WriteFile(filepath.Join(d,k),[]byte(v),0600);e!=nil{t.Fatal(e)}}
+ if e:=h.apply(Config{false,20,30});e!=nil{t.Fatal(e)}
+ for k,v:=range map[string]string{"charge_start_level":"0","charge_stop_level":"100"}{b,e:=os.ReadFile(filepath.Join(d,k));if e!=nil||string(b)!=v{t.Fatalf("unexpected rewrite of %s: %q %v",k,b,e)}}
+ if e:=h.apply(Config{true,20,30});e!=nil{t.Fatal(e)}
+ if e:=h.apply(Config{false,20,30});e!=nil{t.Fatal(e)}
+}
