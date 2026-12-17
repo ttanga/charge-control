@@ -9,6 +9,18 @@ import java.util.concurrent.ExecutorService;
 import org.json.JSONObject;
 
 final class TelegramSettings {
+    static final int QR_REQUEST=731;
+    private static java.lang.ref.WeakReference<EditText> pendingToken=new java.lang.ref.WeakReference<>(null);
+    static boolean scanResult(int request,int result,android.content.Intent data){
+        if(request!=QR_REQUEST)return false;
+        EditText field=pendingToken.get();pendingToken.clear();
+        if(field!=null&&field.isAttachedToWindow()&&result==Activity.RESULT_OK&&data!=null){
+            String value=data.getStringExtra("SCAN_RESULT");
+            if(value!=null&&value.trim().matches("[0-9]+:[A-Za-z0-9_-]+"))field.setText(value.trim());
+            else Toast.makeText(field.getContext(),"QR does not contain a valid bot token",Toast.LENGTH_LONG).show();
+        }
+        return true;
+    }
     static void show(Activity a, ExecutorService worker){
         LinearLayout form=new LinearLayout(a);form.setOrientation(LinearLayout.VERTICAL);
         int pad=(int)(20*a.getResources().getDisplayMetrics().density);form.setPadding(pad,pad,pad,pad);
@@ -16,7 +28,14 @@ final class TelegramSettings {
         Switch enabled=new Switch(a);enabled.setText("Enable Telegram");form.addView(enabled);
         TextView tokenLabel=new TextView(a);tokenLabel.setText("Bot token");form.addView(tokenLabel);
         EditText token=new EditText(a);token.setHint("Bot Token");token.setSingleLine(true);
-        token.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);form.addView(token);
+        token.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout tokenRow=new LinearLayout(a);tokenRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        tokenRow.addView(token,new LinearLayout.LayoutParams(0,-2,1));
+        Button scan=new Button(a);scan.setText("QR");scan.setContentDescription("Scan bot token QR code");tokenRow.addView(scan);form.addView(tokenRow);
+        scan.setOnClickListener(v->{pendingToken=new java.lang.ref.WeakReference<>(token);
+            android.content.Intent intent=new com.google.zxing.integration.android.IntentIntegrator(a).setCaptureActivity(TokenScanActivity.class).setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE).setPrompt("Scan Telegram bot token").setBeepEnabled(false).setBarcodeImageEnabled(false).createScanIntent();
+            a.startActivityForResult(intent,QR_REQUEST);
+        });
         TextView chatLabel=new TextView(a);chatLabel.setText("Private Chat ID");form.addView(chatLabel);
         EditText chat=new EditText(a);chat.setHint("Private Chat ID");chat.setSingleLine(true);chat.setInputType(InputType.TYPE_CLASS_NUMBER);form.addView(chat);
         Switch notifications=new Switch(a);notifications.setText("Notifications");form.addView(notifications);
@@ -27,7 +46,7 @@ final class TelegramSettings {
         ScrollView scroll=new ScrollView(a);scroll.addView(form);
         AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Settings").setView(scroll).setNegativeButton("Close",null).create();
         dialog.show();dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        android.view.View[] fields={enabled,token,chat,notifications,control,save,test};
+        android.view.View[] fields={enabled,token,scan,chat,notifications,control,save,test};
         java.util.function.Consumer<Boolean> active=v->{for(android.view.View field:fields)field.setEnabled(v);};
         active.accept(false);
         worker.execute(()->{
