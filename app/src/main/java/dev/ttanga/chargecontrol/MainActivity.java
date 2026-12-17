@@ -214,7 +214,16 @@ public final class MainActivity extends Activity {
             else disable();
         });
         syncControls();
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+        getWindow().setDecorFitsSystemWindows(false);
+        scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets safe = insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+            v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            return insets;
+        });
+        }
         setContentView(scroll);
+        scroll.requestApplyInsets();
     }
     private final class RangeBar extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
