@@ -10,6 +10,8 @@ import (
  "net"
  "crypto/x509"
  "os"
+ "os/exec"
+ "context"
  "path/filepath"
  "regexp"
  "strconv"
@@ -69,7 +71,20 @@ func telegramCall(t TelegramConfig,method string,payload any,out any)(err error)
  if e=json.NewDecoder(io.LimitReader(r.Body,1024*1024)).Decode(&envelope);e!=nil||!envelope.OK||r.StatusCode!=200{return fmt.Errorf("Telegram API request failed (HTTP %d)",r.StatusCode)}
  if out!=nil{if json.Unmarshal(envelope.Result,out)!=nil{return errors.New("Telegram invalid response")}};return nil
 }
-func sendTelegram(t TelegramConfig,msg string)error{return telegramCall(t,"sendMessage",map[string]any{"chat_id":t.ChatID,"text":msg},nil)}
+var modelOnce sync.Once
+var telegramModel string
+func deviceModel()string{
+ modelOnce.Do(func(){
+  ctx,cancel:=context.WithTimeout(context.Background(),2*time.Second);defer cancel()
+  b,e:=exec.CommandContext(ctx,"/system/bin/getprop","ro.product.model").Output()
+  if e==nil{telegramModel=strings.Join(strings.Fields(string(b))," ")}
+  if telegramModel==""||strings.EqualFold(telegramModel,"unknown"){telegramModel="Unknown device"}
+  r:=[]rune(telegramModel);if len(r)>100{telegramModel=string(r[:100])}
+ })
+ return telegramModel
+}
+func telegramMessage(model,msg string)string{return "["+model+"]\n"+msg}
+func sendTelegram(t TelegramConfig,msg string)error{return telegramCall(t,"sendMessage",map[string]any{"chat_id":t.ChatID,"text":telegramMessage(deviceModel(),msg)},nil)}
 type tgEvent struct{ config TelegramConfig; message string }
 var tgQueue struct{sync.Mutex; items []tgEvent}
 func queueTelegramEvent(dir,msg string){
