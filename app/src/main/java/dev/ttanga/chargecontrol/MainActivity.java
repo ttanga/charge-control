@@ -13,7 +13,6 @@ import android.content.res.ColorStateList;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.SeekBar;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -30,13 +29,13 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Switch control;
-    private SeekBar startInput, stopInput, editedBar;
+    private RangeBar rangeInput;
     private TextView startValue, stopValue;
     private boolean busy, ready, dragging, reading, refreshingOnResume, hasConfirmedState;
     private int resumeGeneration;
     private ChargeController.Snapshot pendingSnapshot;
     private int confirmedStart = -1, confirmedStop = -1;
-    private final Runnable commitSliders = () -> { finishEdit(editedBar); };
+    
     private ChargeRing ring;
     private TextView status, diagnostic;
     private TextView gear;
@@ -87,7 +86,6 @@ public final class MainActivity extends Activity {
         ++resumeGeneration;
         pendingSnapshot = null;
         handler.removeCallbacks(tick);
-        handler.removeCallbacks(commitSliders);
         worker.execute(ChargeController::close);
         super.onPause();
     }
@@ -172,28 +170,15 @@ public final class MainActivity extends Activity {
 
         startValue = text("50%", 18, GREEN);
         stopValue = text("60%", 18, GREEN);
-        startInput = threshold(controls, "Resume at", startValue, 10, 94, getPreferences(MODE_PRIVATE).getInt("resume", 50));
-        stopInput = threshold(controls, "Stop at", stopValue, 11, 95, getPreferences(MODE_PRIVATE).getInt("stop", 60));
-        startValue.setText(startInput.getProgress() + "%");
-        stopValue.setText(stopInput.getProgress() + "%");
-        startInput.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar bar, int value, boolean user) {
-                if (value < 10 || value > 94) { bar.setProgress(Math.max(10, Math.min(94, value))); return; }
-                startValue.setText(value + "%");
-                if (user && !dragging) scheduleCommit(bar);
-            }
-            public void onStartTrackingTouch(SeekBar bar) { dragging = true; handler.removeCallbacks(commitSliders); }
-            public void onStopTrackingTouch(SeekBar bar) { dragging = false; handler.removeCallbacks(commitSliders); finishEdit(bar); }
-        });
-        stopInput.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar bar, int value, boolean user) {
-                if (value < 11 || value > 95) { bar.setProgress(Math.max(11, Math.min(95, value))); return; }
-                stopValue.setText(value + "%");
-                if (user && !dragging) scheduleCommit(bar);
-            }
-            public void onStartTrackingTouch(SeekBar bar) { dragging = true; handler.removeCallbacks(commitSliders); }
-            public void onStopTrackingTouch(SeekBar bar) { dragging = false; handler.removeCallbacks(commitSliders); finishEdit(bar); }
-        });
+        LinearLayout labels = new LinearLayout(this);
+        labels.setPadding(0,dp(12),0,0);
+        labels.addView(startValue,new LinearLayout.LayoutParams(0,-2,1));
+        labels.addView(stopValue);
+        controls.addView(labels);
+        rangeInput = new RangeBar();
+        rangeInput.setRange(getPreferences(MODE_PRIVATE).getInt("resume",50),getPreferences(MODE_PRIVATE).getInt("stop",60));
+        controls.addView(rangeInput,new LinearLayout.LayoutParams(-1,dp(64)));
+        controls.addView(text("Resume at minimum · Stop at maximum",12,MUTE));
 
         status = text("No settings applied", 13, MUTE);
         status.setPadding(0, dp(8), 0, 0);
@@ -231,92 +216,69 @@ public final class MainActivity extends Activity {
         syncControls();
         setContentView(scroll);
     }
-    private SeekBar threshold(LinearLayout parent, String name, TextView value, int min, int max, int initial) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(12), 0, 0);
-        row.addView(text(name, 15, WHITE), new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(value);
-        parent.addView(row);
-        SeekBar bar = new ThresholdBar(name.equals("Resume at"));
-        bar.setMin(0);
-        bar.setMax(100);
-        bar.setProgress(initial);
-        bar.setContentDescription(name);
-        bar.setProgressTintList(ColorStateList.valueOf(GREEN));
-        bar.setThumbTintList(ColorStateList.valueOf(GREEN));
-        android.graphics.drawable.GradientDrawable thumb = new android.graphics.drawable.GradientDrawable();
-        thumb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        thumb.setColor(GREEN);
-        thumb.setSize(dp(28), dp(28));
-        bar.setThumb(thumb);
-        bar.setThumbOffset(dp(14));
-        bar.setPadding(dp(14), 0, dp(14), 0);
-        parent.addView(bar, new LinearLayout.LayoutParams(-1, dp(64)));
-        return bar;
-    }
-
-    private final class ThresholdBar extends SeekBar {
-        private final boolean resume;
+    private final class RangeBar extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        ThresholdBar(boolean resume) { super(MainActivity.this); this.resume = resume; }
-        @Override protected synchronized void onDraw(Canvas canvas) {
-            
-            float left = getPaddingLeft();
-            float right = getWidth() - getPaddingRight();
-            float y = getHeight() / 2f;
-            paint.setStyle(Paint.Style.FILL);
+        private int low=50, high=60, thumb=-1, originalLow, originalHigh;
+        RangeBar(){super(MainActivity.this);setFocusable(true);}
+        void setRange(int a,int b){
+            low=Math.max(10,Math.min(94,a));
+            high=Math.max(low+1,Math.min(95,b));
+            invalidate();
+        }
+        float position(int value){return dp(14)+(getWidth()-dp(28))*value/100f;}
+        int value(float x){return Math.round((x-dp(14))*100f/Math.max(1,getWidth()-dp(28)));}
+        @Override protected void onDraw(Canvas c){
+            float y=getHeight()/2f;
             paint.setColor(Color.rgb(65,73,81));
-            canvas.drawRoundRect(left,y-dp(4),right,y+dp(4),dp(4),dp(4),paint);
-            int saved = getProgress();
-            if (hasConfirmedState && control.isChecked()) {
-                float position = left+(right-left)*saved/100f;
-                paint.setColor(GREEN);
-                canvas.drawRoundRect(left,y-dp(4),position,y+dp(4),dp(4),dp(4),paint);
-                canvas.drawCircle(position,y,dp(14),paint);
-                return;
-            }
-            int actual = resume ? confirmedStart : confirmedStop;
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(2));
-            paint.setColor(Color.argb(115,115,220,160));
-            canvas.drawCircle(left+(right-left)*saved/100f,y,dp(7),paint);
-            if (hasConfirmedState && actual >= 0 && actual <= 100) {
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(MUTE);
-                canvas.drawCircle(left+(right-left)*actual/100f,y,dp(12),paint);
+            c.drawRoundRect(position(0),y-dp(4),position(100),y+dp(4),dp(4),dp(4),paint);
+            paint.setColor(control.isChecked()?GREEN:MUTE);
+            c.drawRoundRect(position(low),y-dp(4),position(high),y+dp(4),dp(4),dp(4),paint);
+            c.drawCircle(position(low),y,dp(12),paint);
+            c.drawCircle(position(high),y,dp(12),paint);
+            paint.setColor(Color.rgb(29,34,41));
+            c.drawCircle(position(low),y,dp(4),paint);
+            c.drawCircle(position(high),y,dp(4),paint);
+        }
+        @Override public boolean onTouchEvent(android.view.MotionEvent e){
+            if(!isEnabled())return false;
+            float x=e.getX();
+            switch(e.getActionMasked()){
+                case android.view.MotionEvent.ACTION_DOWN:
+                    originalLow=low;originalHigh=high;
+                    thumb=Math.abs(x-position(low))<=Math.abs(x-position(high))?0:1;
+                    dragging=true;
+                    ++resumeGeneration;refreshingOnResume=false;pendingSnapshot=null;
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE:
+                case android.view.MotionEvent.ACTION_UP:
+                    if(thumb<0)return false;
+                    if(thumb==0)low=Math.max(10,Math.min(high-1,value(x)));
+                    else high=Math.min(95,Math.max(low+1,value(x)));
+                    syncControls();
+                    if(e.getActionMasked()==android.view.MotionEvent.ACTION_UP){
+                        dragging=false;thumb=-1;getParent().requestDisallowInterceptTouchEvent(false);
+                        performClick();
+                        if(low!=originalLow||high!=originalHigh)apply();
+                    }
+                    return true;
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    setRange(originalLow,originalHigh);dragging=false;thumb=-1;
+                    getParent().requestDisallowInterceptTouchEvent(false);syncControls();return true;
+                default:return true;
             }
         }
-    }
-    private void scheduleCommit(SeekBar bar) {
-        editedBar = bar;
-        handler.removeCallbacks(commitSliders);
-        handler.postDelayed(commitSliders, 350);
-    }
-    private void finishEdit(SeekBar bar) {
-        if (!ready || busy || !control.isChecked()) return;
-        if (startInput.getProgress() >= stopInput.getProgress()) {
-            if (bar == startInput) stopInput.setProgress(startInput.getProgress() + 1);
-            else startInput.setProgress(stopInput.getProgress() - 1);
-        }
-        apply();
+        @Override public boolean performClick(){super.performClick();return true;}
     }
     private void syncControls() {
         boolean enabled = hasConfirmedState && control.isChecked();
         control.setEnabled(ready && !busy);
         if(serviceButton!=null)serviceButton.setEnabled(!busy && !installing);
-        for (SeekBar bar : new SeekBar[]{startInput, stopInput}) {
-            bar.setEnabled(ready && enabled && !busy);
-            bar.setProgressTintList(ColorStateList.valueOf(enabled ? GREEN : MUTE));
-            bar.setThumbTintList(ColorStateList.valueOf(enabled ? GREEN : MUTE));
-            bar.invalidate();
-        }
-        startValue.setText(enabled ? startInput.getProgress() + "%" : 
-                (hasConfirmedState && confirmedStart >= 0 ? confirmedStart + "%" : "—") + "  ·  Saved " + startInput.getProgress() + "%");
-        stopValue.setText(enabled ? stopInput.getProgress() + "%" :
-                (hasConfirmedState && confirmedStop >= 0 ? confirmedStop + "%" : "—") + "  ·  Saved " + stopInput.getProgress() + "%");
-        startInput.setContentDescription("Resume at " + startValue.getText());
-        stopInput.setContentDescription("Stop at " + stopValue.getText());
+        rangeInput.setEnabled(ready && enabled && !busy);
+        rangeInput.invalidate();
+        startValue.setText("Min "+rangeInput.low+"%");
+        stopValue.setText("Max "+rangeInput.high+"%");
+        rangeInput.setContentDescription("Charging range "+rangeInput.low+" to "+rangeInput.high+" percent");
         startValue.setTextColor(enabled ? GREEN : MUTE);
         stopValue.setTextColor(enabled ? GREEN : MUTE);
     }
@@ -395,7 +357,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void apply() {
-        final int start = startInput.getProgress(), stop = stopInput.getProgress();
+        final int start = rangeInput.low, stop = rangeInput.high;
         if (start < 10 || start >= stop || stop > 95) {
             status.setText("Required: 10 ≤ start < stop ≤ 95");
             return;
@@ -504,7 +466,7 @@ public final class MainActivity extends Activity {
                 updateServiceButton(serviceState);
                 if (generation != resumeGeneration) { refresh(); return; }
                 if (refreshingOnResume) pendingSnapshot = s;
-                else update(s);
+                else if (!dragging) update(s);
             });
         });
     }
@@ -523,8 +485,7 @@ public final class MainActivity extends Activity {
         if (fresh) saveSnapshot(s);
         if (!dragging && (firstSnapshot || s.start != confirmedStart || s.stop != confirmedStop) && s.start >= 0 && s.stop >= 0) {
             if (s.desiredStart >= 10 && s.desiredStop <= 95 && s.desiredStart < s.desiredStop) {
-                startInput.setProgress(s.desiredStart);
-                stopInput.setProgress(s.desiredStop);
+                rangeInput.setRange(s.desiredStart,s.desiredStop);
                 saveLimits(s.desiredStart, s.desiredStop);
             }
             firstSnapshot = false;
