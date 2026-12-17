@@ -26,6 +26,7 @@ final class ChargeController {
         boolean hookInstalled, matches;
         int desiredStart=-1, desiredStop=-1;
         String status = "Unknown";
+        String chargerPath = "Unknown";
         String error = "";
 
         String mode() {
@@ -76,6 +77,7 @@ final class ChargeController {
             s.currentUa=j.optLong("current_ua",Long.MIN_VALUE);s.voltageUv=j.optLong("voltage_uv",Long.MIN_VALUE);
             s.temp=j.optInt("temperature",Integer.MIN_VALUE);s.usbMax=j.optInt("usb_max",-1);s.usbPresent=j.optInt("usb_present",-1);
             s.chargeDisable=j.optInt("charge_disable",-1);s.status=j.optString("battery_status","Unknown");
+            s.chargerPath=j.optString("charger_path","Unknown");
             s.matches=j.optBoolean("matches_desired");
             if(s.start<0 || s.stop<0) s.error=j.optString("threshold_error","Native charger thresholds unavailable");
         }catch(Exception e){s.error=e.toString();}
