@@ -541,7 +541,8 @@ public final class MainActivity extends Activity {
                 String.format(Locale.US, "%.3f V", s.voltageUv / 1000000.0);
         String temperature = s.temp == Integer.MIN_VALUE ? "—" :
                 String.format(Locale.US, "%.1f °C", s.temp / 10.0);
-        diagnostic.setText("Driver SOC: " + s.soc + "%\n" +
+        diagnostic.setText("Charger path: " + s.chargerPath + "\n" +
+                "Driver SOC: " + s.soc + "%\n" +
                 "Android SOC: " + s.androidSoc + "%\n" +
                 "Battery current: " + ChargeController.fmtCurrent(s.currentUa) + "\n" +
                 "Voltage: " + voltage + "\n" +
