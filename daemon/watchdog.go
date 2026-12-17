@@ -11,6 +11,9 @@ func event(dir,msg string){
 type watchdog struct{h Hardware;c Config;dir string;fault,rangeFault,recoveryError string}
 func(w *watchdog) check(){
  a,b,e:=w.h.thresholds()
+ if e!=nil && w.h.power=="/sys/class/power_supply"{
+  if base,err:=detectCharger("/sys");err==nil && base!=w.h.base{w.h.base=base;event(w.dir,"charger interface rediscovered: "+base);a,b,e=w.h.thresholds()}
+ }
  x,y:=w.c.Start,w.c.Stop;if !w.c.Enabled{x,y=0,100}
  fault:=""
  if e!=nil{fault="threshold read failed: "+e.Error()}else if a!=x||b!=y{fault=fmt.Sprintf("threshold mismatch: actual %d-%d desired %d-%d",a,b,x,y)}
