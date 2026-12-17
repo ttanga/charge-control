@@ -18,15 +18,22 @@ func TestApply(t *testing.T){
 }
 
 func TestDetectCharger(t *testing.T){
- for _,rel:=range []string{"google,charger","soc/soc:google,charger"}{
+ for _,rel:=range []string{"platform/google,charger","platform/soc/soc:google,charger","platform/unknown/new-device"}{
   t.Run(rel,func(t *testing.T){
-   root:=t.TempDir();base:=filepath.Join(root,rel)
+   root:=t.TempDir();base:=filepath.Join(root,"devices",rel)
+   driver:=filepath.Join(root,"bus/platform/drivers/google,charger")
    if _,e:=detectCharger(root);e==nil{t.Fatal("missing charger accepted")}
-   if e:=os.MkdirAll(base,0700);e!=nil{t.Fatal(e)}
+   for _,d:=range []string{base,driver}{if e:=os.MkdirAll(d,0700);e!=nil{t.Fatal(e)}}
    for k,v:=range map[string]string{"charge_start_level":"0","charge_stop_level":"100"}{
     if e:=os.WriteFile(filepath.Join(base,k),[]byte(v),0600);e!=nil{t.Fatal(e)}
    }
+   link:=filepath.Join(driver,"device")
+   if e:=os.Symlink(base,link);e!=nil{t.Fatal(e)}
    got,e:=detectCharger(root);if e!=nil||got!=base{t.Fatalf("%s %v",got,e)}
+   if e:=os.Remove(link);e!=nil{t.Fatal(e)}
+   if _,e:=detectCharger(root);e==nil{t.Fatal("unbound device accepted")}
+   if e:=os.Symlink(driver,filepath.Join(base,"driver"));e!=nil{t.Fatal(e)}
+   got,e=detectCharger(root);if e!=nil||got!=base{t.Fatalf("fallback: %s %v",got,e)}
   })
  }
 }
