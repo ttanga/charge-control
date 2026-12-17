@@ -1,1 +1,1 @@
-# No external dependencies, reflection or JNI.
+# ZXing and AndroidX supply their own consumer R8 rules.
