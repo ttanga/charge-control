@@ -73,8 +73,11 @@ func (h Hardware) thresholds()(int,int,error){
 func (h Hardware) apply(c Config) error {
  if e:=c.validate();e!=nil{return e}
  a,b:=c.Start,c.Stop; if !c.Enabled {a,b=0,100}
- old,_,e:=h.thresholds();if e!=nil{return e}
- write:=func(name string,v int)error{return os.WriteFile(filepath.Join(h.base,name),[]byte(strconv.Itoa(v)+"\n"),0600)}
+ old,oldStop,e:=h.thresholds();if e!=nil{return e}
+ write:=func(name string,v int)error{
+  if (name=="charge_start_level" && old==v)||(name=="charge_stop_level" && oldStop==v){return nil}
+  return os.WriteFile(filepath.Join(h.base,name),[]byte(strconv.Itoa(v)+"\n"),0600)
+ }
  // Avoid a transient inverted range when lowering the upper threshold.
  if old>=b || !c.Enabled {if e=write("charge_start_level",a);e!=nil{return e};if e=write("charge_stop_level",b);e!=nil{return e}} else {
  if e=write("charge_stop_level",b);e!=nil{return e};if e=write("charge_start_level",a);e!=nil{return e}
@@ -150,6 +153,6 @@ func run()error{
  }
  if e=c.validate();e!=nil{return e}
  // Persist intent before touching hardware; a failed apply remains visible in status.
- if e=save(*dir,c);e!=nil{return e};return h.apply(c)
+ if e=save(*dir,c);e!=nil{return e};if args[0]=="set"&&!c.Enabled{return nil};return h.apply(c)
 }
 func main(){if e:=run();e!=nil{fmt.Fprintln(os.Stderr,e);os.Exit(1)}}
