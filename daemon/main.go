@@ -115,6 +115,7 @@ func run()error{
  if args[0]=="version"{fmt.Println(version);return nil}
  if args[0]=="build-id"{fmt.Println(buildID());return nil}
  if os.Geteuid()!=0{return errors.New("root required")}
+ if args[0]=="probe"{base,e:=detectCharger("/sys");if e!=nil{return e};fmt.Println(base);return nil}
  if args[0]=="live-version"{handled,e:=liveCLI([]string{"version"});if !handled{return errors.New("daemon IPC unavailable")};return e}
  if args[0]!="run"&&args[0]!="init"{if handled,e:=liveCLI(args);handled{return e}}
  if e:=os.MkdirAll(*dir,0700);e!=nil{return e}
