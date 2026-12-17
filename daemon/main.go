@@ -19,10 +19,36 @@ import (
 var version = "1.0.0"
 func buildID() string { f,e:=os.Open("/proc/self/exe");if e!=nil{return ""};defer f.Close();h:=sha256.New();if _,e=io.Copy(h,f);e!=nil{return ""};return fmt.Sprintf("%x",h.Sum(nil)) }
 func detectCharger(root string) (string,error) {
- for _,rel:=range []string{"google,charger","soc/soc:google,charger"} {
-  h:=Hardware{filepath.Join(root,rel),""}
-  if a,b,e:=h.thresholds();e==nil && a>=0 && b<=100 && a<b {return h.base,nil}
+ driver:=filepath.Join(root,"bus/platform/drivers/google,charger")
+ devices:=filepath.Join(root,"devices")
+ candidates:=map[string]bool{}
+ add:=func(path string){
+  real,e:=filepath.EvalSymlinks(path);if e!=nil{return}
+  rel,e:=filepath.Rel(devices,real);if e!=nil||rel==".."||strings.HasPrefix(rel,"../"){return}
+  h:=Hardware{real,""}
+  a,b,e:=h.thresholds();if e!=nil||a<0||b>100||a>=b{return}
+  for _,name:=range []string{"charge_start_level","charge_stop_level"}{
+   if syscall.Access(filepath.Join(real,name),2)!=nil{return}
+  }
+  candidates[real]=true
  }
+ if entries,e:=os.ReadDir(driver);e==nil{
+  for _,entry:=range entries{if entry.Type()&os.ModeSymlink!=0 && entry.Name()!="module"{add(filepath.Join(driver,entry.Name()))}}
+ }
+ if len(candidates)==0{
+  filepath.WalkDir(devices,func(path string,d os.DirEntry,e error)error{
+   if e!=nil{return nil}
+   if d.Name()=="charge_start_level"{
+    parent:=filepath.Dir(path)
+    bound,e:=filepath.EvalSymlinks(filepath.Join(parent,"driver"))
+    expected,ee:=filepath.EvalSymlinks(driver)
+    if e==nil&&ee==nil&&bound==expected{add(parent)}
+   }
+   return nil
+  })
+ }
+ if len(candidates)!=1{return "",fmt.Errorf("expected one native Google charger interface, found %d",len(candidates))}
+ for path:=range candidates{return path,nil}
  return "",errors.New("native Google charger thresholds unavailable")
 }
 const stateDir = "/data/adb/charge-control"
@@ -77,6 +103,7 @@ func status(h Hardware,c Config)map[string]any{
  for _,p:=range []string{"battery/status","maxfg/status"} {
  if v,e:=os.ReadFile(filepath.Join(h.power,p));e==nil && strings.TrimSpace(string(v))!="" {m["battery_status"]=strings.TrimSpace(string(v));break}
  }
+ if m["soc"]==nil {m["soc"]=m["android_soc"]}
  if m["current_ua"]==nil {if v,e:=readInt(filepath.Join(h.power,"battery/current_now"));e==nil{m["current_ua"]=v}}
  return m
 }
@@ -92,7 +119,7 @@ func run()error{
  if args[0]!="run"&&args[0]!="init"{if handled,e:=liveCLI(args);handled{return e}}
  if e:=os.MkdirAll(*dir,0700);e!=nil{return e}
  if e:=os.Chmod(*dir,0700);e!=nil{return e}
- base,e:=detectCharger("/sys/devices/platform");if e!=nil{return e}
+ base,e:=detectCharger("/sys");if e!=nil{return e}
  h:=Hardware{base,"/sys/class/power_supply"}
  lock,e:=os.OpenFile(filepath.Join(*dir,"lock"),os.O_CREATE|os.O_RDWR,0600);if e!=nil{return e};defer lock.Close()
  if e=syscall.Flock(int(lock.Fd()),syscall.LOCK_EX|syscall.LOCK_NB);e!=nil{return fmt.Errorf("another instance owns state: %w",e)}
