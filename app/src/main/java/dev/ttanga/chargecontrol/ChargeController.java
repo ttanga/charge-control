@@ -12,8 +12,6 @@ import java.util.HashMap;
 import java.util.concurrent.TimeUnit;
 
 final class ChargeController {
-    static final String BASE = "/sys/devices/platform/soc/soc:google,charger";
-    static final String HOOK = "/data/adb/service.d/charge-control.sh";
 
     static final class Result {
         final boolean ok;
@@ -34,9 +32,12 @@ final class ChargeController {
             if (!error.isEmpty()) return "Read error";
             if (usbPresent == 0) return "USB disconnected";
             if (chargeDisable == 1 && currentUa != Long.MIN_VALUE && Math.abs(currentUa) < 30000) return "Battery idle (external power)";
-            if (currentUa != Long.MIN_VALUE && currentUa < -30000) return "Charging";
-            if (currentUa != Long.MIN_VALUE && currentUa > 30000) return "Discharging";
-            return "Near-zero battery current";
+            if ("Charging".equalsIgnoreCase(status)) return "Charging";
+            if ("Discharging".equalsIgnoreCase(status)) return "Discharging";
+            if ("Not charging".equalsIgnoreCase(status)) return "Not charging";
+            if ("Full".equalsIgnoreCase(status)) return "Full";
+            if (currentUa != Long.MIN_VALUE && Math.abs(currentUa) < 30000) return "Near-zero battery current";
+            return "Battery state unknown";
         }
     }
 
@@ -76,6 +77,7 @@ final class ChargeController {
             s.temp=j.optInt("temperature",Integer.MIN_VALUE);s.usbMax=j.optInt("usb_max",-1);s.usbPresent=j.optInt("usb_present",-1);
             s.chargeDisable=j.optInt("charge_disable",-1);s.status=j.optString("battery_status","Unknown");
             s.matches=j.optBoolean("matches_desired");
+            if(s.start<0 || s.stop<0) s.error=j.optString("threshold_error","Native charger thresholds unavailable");
         }catch(Exception e){s.error=e.toString();}
         return s;
     }
